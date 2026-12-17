@@ -11,7 +11,7 @@ import type { DayLog, DaySummary, Latest, Meter, MeterInfo, MeterStatus } from "
 import { MinuteSeries, SUMMARY_VERSION, summarize, toSeries } from "./energy";
 import { addDays, diffDays, kstDate, kstHM, monthLast, todayKst } from "./kst";
 import { meterColor } from "./palette";
-import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, realDates, remap } from "./clock";
+import { type ClockHist, type ClockVal, detectOffset, deviceDates, nextEntry, offsetAt, realDates, remap, tzAt } from "./clock";
 
 export const DAILY = "_daily";
 export const MONTHLY = "_monthly";
@@ -70,13 +70,13 @@ export class FemsStore {
     const [rawLatest, infos, clk, obs] = await Promise.all([
       Promise.all(ids.map((id) => this.db.get<Latest>(id + "/latest").catch(() => null))),
       this.db.get<Record<string, MeterInfo>>(META).catch(() => null),
-      this.db.get<Record<string, Record<string, number>>>(CLOCK).catch(() => null),
+      this.db.get<Record<string, Record<string, ClockVal>>>(CLOCK).catch(() => null),
       this.db.get<Record<string, { off: number; since: number; last: number }>>(CLOCK_OBS).catch(() => null),
     ]);
     this.clockObs = new Map(Object.entries(obs ?? {}));
     this.clock.clear();
     for (const [id, m] of Object.entries(clk ?? {})) {
-      this.clock.set(id, Object.entries(m).map(([k, v]) => [Number(k), v] as [number, number]).sort((a, b) => a[0] - b[0]));
+      this.clock.set(id, Object.entries(m).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => [Number(k), v] as [number, ClockVal]).sort((a, b) => a[0] - b[0]));
     }
     const latest = await Promise.all(ids.map((id, i) => this.applyClock(id, rawLatest[i])));
     const list: Meter[] = ids.map((id, i) => {
@@ -133,7 +133,7 @@ export class FemsStore {
     if (!raw?.ts) return raw;
     this.rawLatest.set(id, raw);
     this.rawTs.set(id, raw.ts);
-    const det = detectOffset(raw);
+    const det = tzAt(this.clock.get(id), raw.ts) ? null : detectOffset(raw); // 시간대를 직접 골랐으면 자동 감지 안 함
     const cur = offsetAt(this.clock.get(id), raw.ts);
     const obs = this.clockObs.get(id);
     if (det !== null && det === cur && obs) {
@@ -159,8 +159,26 @@ export class FemsStore {
   }
 
   /** 시계 차이 관찰 상태 (화면 표시용) */
-  clockState(id: string): { off: number; pending?: { off: number; since: number; last: number } } {
-    return { off: offsetAt(this.clock.get(id), this.rawTs.get(id) ?? 0), pending: this.clockObs.get(id) };
+  clockState(id: string): { off: number; tz?: string; pending?: { off: number; since: number; last: number } } {
+    const ts = this.rawTs.get(id) ?? Math.floor(Date.now() / 1000);
+    return { off: offsetAt(this.clock.get(id), ts), tz: tzAt(this.clock.get(id), ts), pending: this.clockObs.get(id) };
+  }
+
+  /**
+   * 기기 시간대 직접 지정 (설비 매핑). 보정 이력이 없거나 처음부터 하나뿐이면 모든 기록에 적용,
+   * 이미 바뀐 이력이 있으면 지금(마지막 기록) 이후 기록부터 적용.
+   */
+  async setTimezone(id: string, tz: string): Promise<void> {
+    const hist = this.clock.get(id) ?? [];
+    const raw = this.rawTs.get(id) ?? Math.floor(Date.now() / 1000);
+    let next: ClockHist;
+    if (hist.length <= 1 && (!hist.length || hist[0][0] === 0)) next = [[0, tz]];
+    else next = [...hist.filter(([from]) => from <= raw), [raw + 1, tz]];
+    await this.db.put(`${CLOCK}/${id}`, Object.fromEntries(next.map(([k, v]) => [String(k), v])));
+    this.clock.set(id, next);
+    this.clockObs.delete(id);
+    await this.db.del(`${CLOCK_OBS}/${id}`).catch(() => {});
+    await this.invalidate(id);
   }
 
   /** "한국시간으로 보정" 버튼: 최근 수신 기준으로 바로 보정. 바꿀 것이 없거나 판단 못 하면 오류 */

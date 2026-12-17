@@ -5,6 +5,7 @@ import { Download, Save } from "lucide-react";
 import { useFems } from "../state";
 import { Badge, Button, Card, CardBody, CardHeader, ErrorBox, Note, StatusBadge, Table, cn } from "../components/ui";
 import { fmtTimeKst } from "../lib/kst";
+import { DEVICE_TZ } from "../lib/clock";
 import { downloadCsv } from "../lib/csv";
 import type { MeterInfo } from "../lib/types";
 
@@ -95,7 +96,7 @@ export default function MetersPage() {
             <Note>저장 위치: <code>fems/(비밀 문자열)/_meta/meters/(계량기 ID)</code>. 계량기를 새로 달면 Shelly가 처음 전송하는 순간 이 표에 새 줄이 생깁니다.</Note>
             <Note>계량기를 교체하면 ID가 바뀝니다. 새 줄의 메모에 "옛 ID ○○ 교체"라고 적고, 옛 줄은 숨김에 체크하세요(기록은 지워지지 않음).</Note>
             <Note>표시 이름을 비워 두면 Shelly 웹 화면의 기기 이름(Settings &gt; Device name)을 씁니다. 대분류 › 중분류 › 소분류로 묶으면 개요·계량기 선택에서 묶음 합계를 볼 수 있습니다(위 단계가 비면 아래 단계는 무시).</Note>
-            <Note>시계: 계량기 시간대가 틀려 기록 시각이 Firebase 수신 시각과 정시 단위로 어긋나면, 2시간 넘게 계속될 때 자동으로 한국 시간으로 보정합니다. 버튼으로 바로 보정·해제할 수 있습니다.</Note>
+            <Note>시계: 계량기의 시간대 설정을 알면 "기기 시간대"에서 고르세요(예: #7 유럽 → 영국·포르투갈). 그 계량기 기록을 그 시간대 차이만큼 한국 시간으로 옮겨 보여 주고, 유럽 서머타임도 자동 반영합니다. 고르지 않으면 대시보드를 열어 둔 동안 수신 시각과 기록 시각이 정시 단위로 2시간 넘게 어긋날 때 자동 보정하며, "한국시간으로 보정" 버튼으로 바로 보정할 수도 있습니다.</Note>
           </div>
         </CardBody>
       </Card>
@@ -120,6 +121,13 @@ function ClockCell({ id }: { id: string }) {
   };
   return (
     <div className="space-y-1">
+      <div className="flex items-center gap-1.5">
+        <select className="h-7 rounded-md border border-border bg-background px-1.5 text-xs" disabled={busy} value={st.tz ?? ""}
+          onChange={(e) => e.target.value && run(() => store.setTimezone(id, e.target.value), "기기 시간대를 저장했습니다")}>
+          <option value="">기기 시간대: 자동 감지</option>
+          {DEVICE_TZ.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+      </div>
       <div className="flex items-center gap-1.5">
         {st.off ? <Badge tone="warning">{st.off > 0 ? "+" : ""}{st.off / 3600}시간 보정 중</Badge>
           : st.pending ? <Badge tone="warning">{Math.abs(st.pending.off / 3600)}시간 차이 · {Math.round((st.pending.last - st.pending.since) / 60000)}분째</Badge>

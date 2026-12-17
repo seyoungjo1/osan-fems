@@ -193,3 +193,22 @@ describe("계량기 시계(시간대) 자동 보정", () => {
     expect(out["1501"].ts).toBe(devTs + 32400);
   });
 });
+
+describe("기기 시간대 직접 지정 (가짜 시각)", () => {
+  const winter = Date.UTC(2027, 0, 15, 6, 0) / 1000; // 1월
+  const summer = Date.UTC(2027, 6, 15, 6, 0) / 1000; // 7월
+  it("영국: 겨울 9시간, 여름(서머타임) 8시간 보정", () => {
+    expect(offsetAt([[0, "Europe/London"]], winter)).toBe(9 * 3600);
+    expect(offsetAt([[0, "Europe/London"]], summer)).toBe(8 * 3600);
+  });
+  it("한국으로 지정하면 보정 없음, 중부유럽 겨울 8시간", () => {
+    expect(offsetAt([[0, "Asia/Seoul"]], winter)).toBe(0);
+    expect(offsetAt([[0, "Europe/Berlin"]], winter)).toBe(8 * 3600);
+  });
+  it("영국 시간대 기록을 한국 날짜로 옮김", () => {
+    const ts = Date.UTC(2027, 0, 14, 21, 30) / 1000; // 기기 기준 2027-01-15 06:30 (KST 환산)
+    const raw = { [kstHM(ts)]: { ts, e: 1, ea: 1, eb: 0, ec: 0, q: 0, pmax: 60, va: 220, vb: 220, vc: 220, ia: 1, ib: 1, ic: 1 } };
+    const out = remap("2027-01-15", [raw], [[0, "Europe/London"]]);
+    expect(Object.keys(out)).toEqual(["1530"]);
+  });
+});
