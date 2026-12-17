@@ -22,6 +22,8 @@ function rec(ts) {      // 1분 기록 값: 결정적으로 생성
 }
 
 const Shelly = {
+  getDeviceInfo() { return { id: "shellypro3em-a8032ab12345", mac: "A8032AB12345" }; },
+  getComponentConfig(t) { return t === "sys" ? { device: { name: "1공장 MCC-3" } } : null; },
   getComponentStatus(t) {
     if (t === "sys") return { unixtime: Math.floor(now) };
     if (t === "em") return { total_act_power: 1234.5678 };
@@ -42,7 +44,7 @@ const Shelly = {
       maxReq = Math.max(maxReq, total);
       if (total > 8192) throw new Error("8KB 초과: " + total);
       if (!("ssl_ca" in p)) throw new Error("ssl_ca 없음"); if (p.method !== "POST" || p.headers["X-HTTP-Method-Override"] !== "PATCH") throw new Error("method");
-      if (!p.url.endsWith("/fems/TESTSECRET/m01.json?print=silent")) throw new Error("url " + p.url);
+      if (!p.url.endsWith("/fems/TESTSECRET/shellypro3em-a8032ab12345.json?print=silent")) throw new Error("url " + p.url);
       if (failNext > 0) { failNext--; return setImmediate(() => cb(null, -1, "network down")); }
       const body = JSON.parse(p.body);
       for (const [path, v] of Object.entries(body)) db[path] = v; // PATCH 다중 경로

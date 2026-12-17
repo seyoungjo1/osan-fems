@@ -6,7 +6,7 @@
 // ===== 설정 (여기만 바꾸세요) =====
 let DB_URL   = "https://osan-fems-default-rtdb.asia-southeast1.firebasedatabase.app"; // Firebase 콘솔의 Realtime Database 주소
 let SECRET   = "SECRET_HERE";               // 보안 규칙과 같은 문자열 (공개 저장소라 실제 값은 넣지 않음)
-let METER_ID = "m01";                        // 계량기 이름 (기기마다 다르게)
+let METER_ID = "";                           // 비워 두면 기기 고유 ID(MAC 기반)를 자동 사용. 직접 정하려면 "m01" 처럼 입력
 let SEND_SEC = 300;                          // 묶음 단위 5분
 let WAIT_SEC = 20;                           // 정각 뒤 본체가 마지막 1분 기록을 저장할 때까지 기다림
 let MAX_REC  = 5;                            // 한 번에 보낼 최대 기록 수 (요청 8KB 제한 대비)
@@ -15,7 +15,20 @@ let SSL_CA   = null;                         // null=기본 인증서 묶음(ca.
 
 let KST = 9 * 3600;
 let busy = false;
+let DEV_NAME = null; // Shelly 웹 화면 Settings > Device name 에 적은 이름 (위치 구분용)
 let lastTs = 0; // 마지막으로 보낸 1분 기록의 시작 시각 (UTC 초)
+
+// 계량기 경로 이름 정하기: 직접 입력 > 기기 ID(예: shellypro3em-a1b2c3d4e5f6) > MAC
+function initMeter() {
+  let info = Shelly.getDeviceInfo();
+  if (METER_ID === "") {
+    if (info && info.id) METER_ID = info.id;
+    else if (info && info.mac) METER_ID = info.mac;
+  }
+  let sc = Shelly.getComponentConfig("sys");
+  if (sc && sc.device && sc.device.name) DEV_NAME = sc.device.name;
+  print("METER_ID = " + METER_ID + ", 이름 = " + DEV_NAME);
+}
 
 function loadLast() {
   if (typeof Script !== "undefined" && Script.storage) {
@@ -103,6 +116,7 @@ function sendToFirebase(upd, last, n) {
   let ed = Shelly.getComponentStatus("emdata", 0);
   upd["latest"] = {
     ts: last,                                         // 마지막 1분 기록 시각 (UTC 초)
+    name: DEV_NAME,                                   // 웹 화면에 적은 기기 이름 (설치 위치)
     p:  em ? r3(em.total_act_power) : null,           // 현재 합계 유효전력 (W)
     e_total: ed ? r3(ed.total_act) : null,            // 누적 사용 전력량 (Wh)
     up: { ".sv": "timestamp" }                        // Firebase 서버 수신 시각 (ms)
@@ -130,6 +144,7 @@ function sendToFirebase(upd, last, n) {
 
 function tick() {
   if (busy) return;
+  if (METER_ID === "") { print("METER_ID 없음"); return; }
   let sys = Shelly.getComponentStatus("sys");
   let now = sys ? sys.unixtime : null;
   if (!now) { print("시간 동기화 대기 중"); return; }
@@ -160,6 +175,7 @@ function tick() {
   });
 }
 
+initMeter();
 loadLast();
 Timer.set(30 * 1000, true, tick);
 tick();

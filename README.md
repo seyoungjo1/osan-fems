@@ -52,12 +52,13 @@ Firebase Realtime Database (프로젝트: osan-fems)
 
 ## 4. 데이터 구조
 
-경로: `fems/{SECRET}/{METER_ID}/...`
+경로: `fems/{SECRET}/{METER_ID}/...` — `METER_ID`는 비워 두면 기기 고유 ID(`Shelly.getDeviceInfo().id`, 예: `shellypro3em-a8032ab12345`, 없으면 MAC)로 자동 지정
 
 ```
-fems/{SECRET}/m01/
+fems/{SECRET}/shellypro3em-xxxxxxxxxxxx/
 ├─ latest                 # 5분마다 덮어씀
 │   ├─ ts        마지막 1분 기록 시각 (UTC 유닉스 초)
+│   ├─ name      Shelly 웹 화면 Settings > Device name 값 (설치 위치)
 │   ├─ p         현재 합계 유효전력 (W)
 │   ├─ e_total   누적 사용 전력량 (Wh, EMData.GetStatus의 total_act)
 │   └─ up        Firebase 서버 수신 시각 (ms)
@@ -73,7 +74,7 @@ fems/{SECRET}/m01/
             └─ ia, ib, ic    상별 평균 전류 (A)
 ```
 
-계량기를 늘릴 때는 `METER_ID`만 `m02`, `m03` … 으로 바꿔 같은 스크립트를 넣으면 됩니다. 계량기 번호와 설치 위치·설비의 대응표는 별도로 관리해야 합니다(미작성).
+계량기를 늘릴 때는 같은 스크립트를 수정 없이 그대로 넣으면 됩니다. 경로 이름은 기기 ID로 자동으로 정해지고, 설치 위치는 각 기기의 Device name에 적으면 `latest.name`으로 함께 기록됩니다. 기기를 교체하면 ID가 바뀌어 새 경로로 쌓이므로, 교체 이력(옛 ID ↔ 새 ID)은 별도로 남겨야 합니다.
 
 ## 5. 스크립트 동작
 
