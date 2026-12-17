@@ -9,7 +9,8 @@
     "preview": "vite preview --port 4173",
     "start": "vite build && vite preview --port 4173",
     "mock": "node ../tools/mock-firebase.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "html": "tsc -b && vite build --mode single && node tools/make-html.mjs"
   },
   "dependencies": {
     "echarts": "^6.1.0",
@@ -26,6 +27,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   }
 }

@@ -2,6 +2,7 @@
 //
 //   node tools/mock-firebase.mjs            # http://localhost:9000 , 비밀 문자열 DEMO
 //   PORT=9100 DAYS=60 node tools/mock-firebase.mjs
+//   DATA=내려받은.json node tools/mock-firebase.mjs   # Firebase에서 내보낸 JSON을 그대로 띄움 (가짜 생성 안 함)
 //
 // 1분 기록은 shelly/shelly_firebase.js 의 pack()·kstDate()·kstHM() 을 그대로 불러서 만든다.
 // 즉 실제 Shelly가 Firebase에 쓰는 것과 같은 모양이다. 값(부하 패턴)만 가짜.
@@ -155,8 +156,15 @@ function generate(until) {
 }
 // Shelly처럼 5분 경계 + 20초 뒤에 지난 5분치가 도착
 const edge = () => Math.floor((Date.now() / 1000 - 20) / 300) * 300;
-generate(edge() - 60);
-setInterval(() => generate(edge() - 60), 15_000);
+if (process.env.DATA) {
+  // Firebase 콘솔 "JSON 내보내기" 결과({fems:{비밀:{계량기...}}}) 또는 계량기 묶음({계량기id:{latest,log}})
+  const raw = JSON.parse(fs.readFileSync(process.env.DATA, "utf8"));
+  const tree = raw.fems ? Object.values(raw.fems)[0] : raw;
+  Object.assign(root, tree);
+} else {
+  generate(edge() - 60);
+  setInterval(() => generate(edge() - 60), 15_000);
+}
 
 // ---- REST ----
 function getNode(parts) {
@@ -216,5 +224,5 @@ const server = http.createServer((req, res) => {
   });
 });
 server.listen(PORT, () => {
-  console.log(`모의 Firebase: http://localhost:${PORT}  (비밀 문자열: ${SECRET}, ${DAYS}일치, 계량기 ${METERS.length}대)`);
+  console.log(`모의 Firebase: http://localhost:${PORT}  (비밀 문자열: ${SECRET}, ` + (process.env.DATA ? `파일 ${process.env.DATA}, 계량기 ${Object.keys(root).length}대)` : `${DAYS}일치, 계량기 ${METERS.length}대)`));
 });

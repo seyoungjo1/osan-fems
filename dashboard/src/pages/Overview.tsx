@@ -67,7 +67,11 @@ export default function Overview() {
       <Card>
         <CardHeader
           title={metric === "demand" ? "오늘 15분 수요전력" : metric === "kwh" ? "시간별 사용량 — 오늘 vs 어제" : "이번 달 일별 최대수요"}
-          desc={sel === "all" ? "전체 계량기 합계" : nameOf(sel)}
+          desc={sel === "all"
+            ? (metric === "demand" && v.t && v.t.n > 0 && v.t.pk === undefined
+              ? "전체 계량기 합계 — 오늘 기록이 있는 계량기가 모두 15분을 채운 구간이 아직 없습니다. 위에서 계량기를 하나씩 골라 보세요."
+              : "전체 계량기 합계")
+            : nameOf(sel)}
           action={metric === "demand" ? <Legend items={[{ name: "오늘", color: colorFor(sel, colorOf) }, { name: "최근 4주 같은 요일 종류 평균", color: "#8a8a8a", dashed: true }, { name: "그 범위(최소~최대)", color: "#8a8a8a55" }]} />
             : metric === "kwh" ? <Legend items={[{ name: "오늘", color: colorFor(sel, colorOf) }, { name: "어제", color: "#9c9c9c" }]} /> : null} />
         <CardBody>

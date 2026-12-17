@@ -34,6 +34,19 @@ export function loadOverview(store: FemsStore, version: number): Promise<Overvie
       if (t) total[d] = t;
     }
     const alerts = buildAlerts({ meters: store.meters, today: todayById, history: hist });
+    // 누적 계량값 대조 (이 브라우저가 10분 넘게 latest를 본 경우에만 가능)
+    for (const m of store.meters) {
+      const c = await store.counterCheck(m.id).catch(() => null);
+      if (!c || c.ratio === null || c.got < c.minutes * 0.9) continue;
+      if (Math.abs(c.ratio - 1) > 0.1) {
+        alerts.push({
+          meterId: m.id, meterName: m.name, level: "warning", kind: "계측",
+          title: `1분 기록 합이 누적 계량값의 ${c.ratio.toFixed(2)}배`,
+          detail: `최근 ${c.minutes}분 동안 1분 기록 e 합계 ${(c.sumE / 1000).toFixed(2)} kWh, 계량기 누적값(e_total) 증가 ${(c.dTotal / 1000).toFixed(2)} kWh. 정상이면 같아야 합니다. 데이터 관리 > 누적 계량값 대조 참고.`,
+          value: c.ratio, threshold: 1,
+        });
+      }
+    }
     return { today, hist, todayById, total, alerts };
   })();
   cache = { key, p };

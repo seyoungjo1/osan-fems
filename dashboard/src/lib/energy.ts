@@ -222,9 +222,12 @@ export function hourlyOf(s: DaySummary): (number | null)[] {
 
 /** 여러 계량기 요약을 합쳐 공장 전체 요약으로 (구간 기록 수는 가장 적은 값) */
 export function mergeSummaries(list: DaySummary[]): DaySummary | null {
+  const d = new Array(SLOTS).fill(0);
+  // 15분 구간 합계는 "그날 기록이 있는 계량기가 모두 15분을 채운" 구간만 유효(최대수요가 덜 잡히지 않도록).
+  // 그날 기록이 하나도 없는 계량기(설치 전·철거)는 합계에서 뺌
+  list = list.filter((s) => s.n > 0);
   if (!list.length) return null;
   if (list.length === 1) return list[0];
-  const d = new Array(SLOTS).fill(0);
   const cov = new Array(SLOTS).fill(15);
   let kwh = 0, kvarh = 0, n = 1440;
   const ph = [0, 0, 0];
@@ -272,4 +275,31 @@ export function sumSeries(list: Arr[]): Arr {
     for (const a of list) { if (a[i] === null) return null; s += a[i]!; }
     return s;
   });
+}
+
+// ---------- 누적 계량값 대조 ----------
+// latest.e_total(기기 누적 사용량)은 5분마다 덮어써지므로, 대시보드가 본 값들을 쌓아 두었다가
+// 두 시점 사이의 누적값 증가와 그 사이 1분 기록 e 합계를 비교한다. 정상이면 비율 ≈ 1.
+export interface CounterSnap { ts: number; up: number; e: number } // 마지막 기록 시각(초), 수신 시각(ms), e_total(Wh)
+
+export interface CounterCheck {
+  from: number; to: number; // 비교 구간: 1분 기록 ts (from, to]
+  minutes: number; got: number; // 구간 분 수, 그중 기록이 있는 분 수
+  sumE: number; dTotal: number; // 1분 기록 합(Wh), 누적값 증가(Wh)
+  ratio: number | null; // sumE / dTotal
+}
+
+/** 같은 날짜 기록(log) 안에서 가장 긴 구간(10분 이상)을 골라 대조. 기록이 빠진 분이 있으면 got < minutes */
+export function compareCounter(snaps: CounterSnap[], log: DayLog): CounterCheck | null {
+  const recs = Object.values(log).filter((r) => typeof r?.ts === "number");
+  if (!recs.length || snaps.length < 2) return null;
+  const lo = Math.min(...recs.map((r) => r.ts)), hi = Math.max(...recs.map((r) => r.ts));
+  const inDay = snaps.filter((s) => s.ts >= lo - 60 && s.ts <= hi).sort((a, b) => a.ts - b.ts);
+  if (inDay.length < 2) return null;
+  const a = inDay[0], b = inDay[inDay.length - 1];
+  if (b.ts - a.ts < 600 || b.e < a.e) return null;
+  let sumE = 0, got = 0;
+  for (const r of recs) if (r.ts > a.ts && r.ts <= b.ts && r.e >= 0 && r.e <= MAX_WH_PER_MIN) { sumE += r.e; got++; }
+  const dTotal = b.e - a.e;
+  return { from: a.ts, to: b.ts, minutes: Math.round((b.ts - a.ts) / 60), got, sumE: r3(sumE), dTotal: r3(dTotal), ratio: dTotal > 0 ? sumE / dTotal : null };
 }

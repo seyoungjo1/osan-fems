@@ -1,6 +1,8 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
+// 웹 글꼴: 한 파일(HTML) 빌드에서는 넣지 않고 PC 글꼴(맑은 고딕 등)을 씀
+if (import.meta.env.MODE !== "single") import("pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css");
 import App from "./App";
 import { FemsProvider } from "./state";
 import { Db, FirebaseError, loadConfig } from "./lib/firebase";

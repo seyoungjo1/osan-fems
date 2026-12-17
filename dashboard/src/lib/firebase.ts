@@ -93,11 +93,17 @@ export class Db {
 
 /** 기본은 ./config.json. 주소 끝에 ?config=demo 를 붙이면 ./config.demo.json (모의 서버 시연용) */
 export async function loadConfig(): Promise<AppConfig> {
+  // 한 파일(HTML) 빌드: 설정이 <script id="fems-config" type="application/json"> 안에 들어 있음
+  const embedded = document.getElementById("fems-config")?.textContent?.trim();
+  if (embedded && !embedded.startsWith("__")) return checkConfig(JSON.parse(embedded) as AppConfig);
   const name = new URLSearchParams(location.search).get("config");
   const file = name && /^[a-z0-9-]+$/.test(name) ? `./config.${name}.json` : "./config.json";
   const res = await fetch(file, { cache: "no-store" });
   if (!res.ok) throw new Error("config.json 을 찾을 수 없습니다 (HTTP " + res.status + ")");
-  const cfg = (await res.json()) as AppConfig;
+  return checkConfig((await res.json()) as AppConfig);
+}
+
+function checkConfig(cfg: AppConfig): AppConfig {
   if (!cfg.dbUrl || !cfg.secret || cfg.secret === "SECRET_HERE") throw new Error("config.json 의 dbUrl·secret 값을 확인하세요");
   return cfg;
 }

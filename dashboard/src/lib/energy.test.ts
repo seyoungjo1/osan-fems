@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
-import { detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
+import { compareCounter, detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
 import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
 import type { DayLog, LogRec } from "./types";
 
@@ -143,5 +143,31 @@ describe("전력 품질 계산", () => {
     expect(powerFactor(100, 0)).toBeNull(); // q 미기록(실기기 q=0)이면 계산하지 않음
     expect(powerFactor(80, 60)).toBeCloseTo(0.8, 5);
     expect(powerFactor(0, 10)).toBeNull();
+  });
+});
+
+describe("누적 계량값 대조·합산 (가짜 데이터)", () => {
+  const T0 = 1_800_000_000 - (1_800_000_000 % 60);
+  const mk = (i: number, e: number) => ({ ts: T0 + i * 60, e, ea: e / 3, eb: e / 3, ec: e / 3, q: 0, pmax: 0, va: 220, vb: 220, vc: 220, ia: 10, ib: 10, ic: 10 });
+  const log: Record<string, ReturnType<typeof mk>> = {};
+  for (let i = 0; i < 30; i++) log[String(1000 + i)] = mk(i, 100);
+  it("일치: 누적값 증가 = 1분 합", () => {
+    const c = compareCounter([{ ts: T0 + 4 * 60, up: 0, e: 5000 }, { ts: T0 + 24 * 60, up: 1, e: 7000 }], log)!;
+    expect(c.minutes).toBe(20);
+    expect(c.got).toBe(20);
+    expect(c.ratio).toBeCloseTo(1, 6);
+  });
+  it("1분 기록이 2배로 부풀면 비율 2", () => {
+    const c = compareCounter([{ ts: T0 + 4 * 60, up: 0, e: 5000 }, { ts: T0 + 24 * 60, up: 1, e: 6000 }], log)!;
+    expect(c.ratio).toBeCloseTo(2, 6);
+  });
+  it("10분 미만이면 비교 안 함", () => {
+    expect(compareCounter([{ ts: T0, up: 0, e: 0 }, { ts: T0 + 300, up: 1, e: 500 }], log)).toBeNull();
+  });
+  it("합산: 그날 기록이 없는 계량기는 합계에서 뺌", () => {
+    const full = summarize(toSeries("2027-01-15", log as DayLog), true);
+    const empty = summarize(toSeries("2027-01-15", {}), true);
+    const t = mergeSummaries([full, empty])!;
+    expect(t.pk).toBeCloseTo(full.pk!, 6);
   });
 });

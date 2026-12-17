@@ -2,7 +2,7 @@
 // 모두 Firebase 값(1분 기록 -> 하루 요약)만으로 계산. 요금·생산량 등 외부 값은 쓰지 않음.
 import type { DaySummary, Meter } from "./types";
 import { coverage, demandOf, loadFactor } from "./energy";
-import { SLOTS, addDays, isWeekend, nowMinuteKst, slotLabel, todayKst } from "./kst";
+import { SLOTS, addDays, fmtTimeKst, isWeekend, nowMinuteKst, slotLabel, todayKst } from "./kst";
 
 export type DayType = "weekday" | "weekend";
 export const dayType = (d: string): DayType => (isWeekend(d) ? "weekend" : "weekday");
@@ -66,7 +66,7 @@ export function kwhUntil(s: DaySummary | undefined, minute: number): number | nu
 export type Level = "critical" | "warning" | "info";
 export interface Alert {
   level: Level;
-  kind: string; // 분류 (통신, 누락, 전압, 역률, 수요, 이상, 불평형)
+  kind: string; // 분류 (통신, 시계, 누락, 전압, 역률, 계측, 수요, 이상, 불평형)
   meterId: string;
   meterName: string;
   title: string;
@@ -110,11 +110,20 @@ export function buildAlerts({ meters, today, history }: AlertInput): Alert[] {
     } else if (m.status === "delayed") {
       out.push({ ...base, level: "warning", kind: "통신", title: "데이터 수신 지연", detail: "5분 주기 전송이 12분 넘게 오지 않았습니다." });
     }
+    // 1-1) 기록 시각이 수신 시각보다 크게 늦음: 기기 시계(시간대·NTP) 문제 또는 밀린 기록 전송 중
+    const lag = m.latest?.up && m.latest.ts ? m.latest.up / 1000 - (m.latest.ts + 60) : 0;
+    if (m.status === "online" && lag > 30 * 60) {
+      const hh = Math.floor(lag / 3600), mm = Math.round((lag % 3600) / 60);
+      out.push({ ...base, level: "warning", kind: "시계", title: `기록 시각이 ${hh ? hh + "시간 " : ""}${mm}분 늦음`, detail: `마지막 1분 기록 시각(${fmtTimeKst(m.latest!.ts!)})이 Firebase 수신 시각보다 ${hh ? hh + "시간 " : ""}${mm}분 늦습니다. 밀린 기록을 보내는 중이 아니라면 계량기 시계(Settings > Date & Time의 시간대·NTP)를 확인하세요. 시계가 틀리면 기록이 다른 시각·날짜에 쌓입니다.`, value: lag });
+    }
     const s = today[m.id];
     const h = history[m.id] ?? {};
     if (s) {
       // 2) 오늘 누락 분 (지금까지 기준, 마지막 전송 대기분 10분 제외)
-      const expected = Math.max(0, nowMin - 10);
+      //    지난 기록이 없는 새 계량기는 오늘 첫 기록 구간부터 셈
+      const isNew = !Object.keys(h).some((d) => d < td);
+      const firstSlot = isNew ? coverage(s).findIndex((c) => c > 0) : 0;
+      const expected = Math.max(0, nowMin - 10 - Math.max(0, firstSlot) * 15);
       const missing = expected - Math.min(s.n, expected);
       if (expected > 30 && missing >= 5) {
         out.push({ ...base, level: missing >= 60 ? "warning" : "info", kind: "누락", title: `오늘 1분 기록 ${missing}분 누락`, detail: `지금까지 ${expected}분 중 ${s.n}분 기록됨 (계량기 본체 기록이 남아 있으면 자동으로 채워짐)`, value: missing });
@@ -252,3 +261,4 @@ export function durationCurve(list: DaySummary[]): number[] {
   for (const s of list) demandOf(s).forEach((v) => v !== null && vals.push(v));
   return vals.sort((a, b) => b - a);
 }
+
