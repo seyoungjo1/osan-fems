@@ -156,7 +156,8 @@ function RecomputeCard() {
 }
 
 function CleanupCard({ data, today }: { data: { id: string; name: string; dates: string[]; sums: Set<string> }[]; today: string }) {
-  const { store, refresh } = useFems();
+  const { store, refresh, cfg } = useFems();
+  const protectedRaw = !!cfg.server; // 사이트(Cloudflare)는 원본 1분 기록을 누구도 지울 수 없게 막아 둠
   const [backed, setBacked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -202,7 +203,7 @@ function CleanupCard({ data, today }: { data: { id: string; name: string; dates:
                   <td className="text-right">
                     <div className="inline-flex gap-2">
                       <Button size="sm" onClick={() => backup(ym)} disabled={busy !== null}><Download className="size-3.5" />JSON 백업</Button>
-                      <Button size="sm" variant="danger" onClick={() => remove(ym)} disabled={busy !== null || !backed.has(ym)} title={backed.has(ym) ? "" : "먼저 백업을 내려받으세요"}><Trash2 className="size-3.5" />원본 삭제</Button>
+                      <Button size="sm" variant="danger" onClick={() => remove(ym)} disabled={protectedRaw || busy !== null || !backed.has(ym)} title={protectedRaw ? "사이트에서는 원본 1분 기록을 지울 수 없습니다 (원본 보호). 정리는 담당 PC의 HTML에서 하세요" : backed.has(ym) ? "" : "먼저 백업을 내려받으세요"}><Trash2 className="size-3.5" />원본 삭제</Button>
                     </div>
                   </td>
                 </tr>

@@ -1,4 +1,4 @@
-// 시안 공용 조각: 패널 틀, 최대수요 게이지, 시간별 비교, 계측 추이, 계량기 현황표, 알림 목록, 작은 추이선
+// 화면 공용 조각: 패널 틀, 최대수요 게이지, 시간별 비교, 계측 추이, 계량기 현황표, 알림 목록, 작은 추이선
 import { type ReactNode, useMemo, useState } from "react";
 import { useAsync, useFems } from "../state";
 import { EChart, chartTheme, type Option } from "../components/EChart";
@@ -38,6 +38,20 @@ export function Panel({ title, action, children, className, bodyClass, icon, acc
   );
 }
 
+/** 탭이 있는 패널: 한 화면(1080p)에 다 넣으려고 같은 자리에서 바꿔 봄 */
+export function TabPanel({ title, tabs, icon, accent, className, bodyClass }: {
+  title: ReactNode; tabs: { key: string; label: string; body: ReactNode }[]; icon?: ReactNode; accent?: Accent; className?: string; bodyClass?: string;
+}) {
+  const [k, setK] = useState(tabs[0]?.key ?? "");
+  const cur = tabs.find((t) => t.key === k) ?? tabs[0];
+  return (
+    <Panel title={title} icon={icon} accent={accent} className={className} bodyClass={bodyClass}
+      action={<Segmented size="sm" value={cur?.key ?? ""} onChange={setK} options={tabs.map((t) => ({ value: t.key, label: t.label }))} />}>
+      {cur?.body}
+    </Panel>
+  );
+}
+
 export function Stat({ label, value, unit, sub, warn, big, icon, accent }: {
   label: ReactNode; value: ReactNode; unit?: string; sub?: ReactNode; warn?: ReactNode; big?: boolean; icon?: ReactNode; accent?: Accent;
 }) {
@@ -61,7 +75,7 @@ export function Stat({ label, value, unit, sub, warn, big, icon, accent }: {
 /** 세로 그라데이션 (막대·영역 채우기) */
 export const vgrad = (top: string, bottom: string) => ({ type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: top }, { offset: 1, color: bottom }] });
 
-/** 현재 전력 + 금일·전일·당월·전월·금년·부하율 (시안 A·C·종합 현황 공용) */
+/** 현재 전력 + 금일·전일·당월·전월·금년·부하율 (종합 대시보드·사용량 보기·설비 구성 현황 공용) */
 export function EnergyTiles({ d, cols = 2 }: { d: Dash; cols?: 2 | 3 }) {
   const missNote = d.notOnline.length ? `미수신 ${d.notOnline.length}대(${d.notOnline.join(", ")}) 제외한 값` : null;
   return (
@@ -94,23 +108,35 @@ export function deltaText(a: number | null | undefined, b: number | null | undef
 }
 
 /** 최대수요 게이지: 오늘 최대(15분) ÷ 이번 달 최대. 계약전력 정보가 없어 이번 달 최대를 기준으로 씀 */
-export function PeakGauge({ d, height = 190 }: { d: Dash; height?: number }) {
+export function PeakGauge({ d, height = 190, compact }: { d: Dash; height?: number; compact?: boolean }) {
   const { fg, muted } = chartTheme();
   const today = d.t?.pk ?? null;
   const ref = d.monthPk?.kw ?? null;
   const ratio = today !== null && ref ? (today / ref) * 100 : null;
   const color = ratio === null ? "#8d9bb5" : ratio >= 100 ? "#f07071" : ratio >= 90 ? "#fbb315" : "#3b8eea";
+  const bw = compact ? 12 : 16;
   const option: Option = {
     animation: false,
     series: [{
-      type: "gauge", startAngle: 210, endAngle: -30, min: 0, max: 100, radius: "96%", center: ["50%", "60%"],
-      progress: { show: true, width: 16, roundCap: true, itemStyle: { color: { type: "linear", x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: "#22d3ee" }, { offset: 1, color }] } } },
-      axisLine: { roundCap: true, lineStyle: { width: 16, color: [[1, muted]] } },
+      type: "gauge", startAngle: 210, endAngle: -30, min: 0, max: 100, radius: "96%", center: ["50%", compact ? "58%" : "60%"],
+      progress: { show: true, width: bw, roundCap: true, itemStyle: { color: { type: "linear", x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: "#22d3ee" }, { offset: 1, color }] } } },
+      axisLine: { roundCap: true, lineStyle: { width: bw, color: [[1, muted]] } },
       axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, pointer: { show: false }, anchor: { show: false }, title: { show: false },
-      detail: { offsetCenter: [0, "-4%"], fontSize: 30, fontWeight: 600, color: fg, formatter: () => (ratio === null ? "–" : `${fmt(ratio, 0)}%`) },
+      detail: { offsetCenter: [0, compact ? "2%" : "-4%"], fontSize: compact ? 24 : 30, fontWeight: 600, color: fg, formatter: () => (ratio === null ? "–" : `${fmt(ratio, 0)}%`) },
       data: [{ value: Math.min(100, ratio ?? 0) }],
     }],
   };
+  const note = "계약전력 정보가 없어 이번 달 최대를 100%로 둠 (월초에는 100%에 가깝게 나옴)";
+  // 좁은 자리용: 게이지 왼쪽, 숫자 오른쪽
+  if (compact) return (
+    <div className="flex h-full items-center gap-1" title={note}>
+      <div className="w-[150px] shrink-0"><EChart option={option} height={height} /></div>
+      <div className="grid min-w-0 flex-1 gap-2 text-xs leading-tight">
+        <div><div className="text-muted-foreground">오늘 최대 (15분)</div><div className="tabular-nums"><b className="text-lg font-semibold">{fmt(today, 1)}</b> <span className="text-muted-foreground">kW</span></div><div className="text-muted-foreground tabular-nums">{d.t?.pki !== undefined ? slotLabel(d.t.pki) : "–"}</div></div>
+        <div><div className="text-muted-foreground">이번 달 최대 = 100%</div><div className="tabular-nums"><b className="text-lg font-semibold">{fmt(ref, 1)}</b> <span className="text-muted-foreground">kW</span></div><div className="text-muted-foreground tabular-nums">{d.monthPk ? `${d.monthPk.date.slice(5).replace("-", "/")} ${slotStart(d.monthPk.i)}` : "–"}</div></div>
+      </div>
+    </div>
+  );
   return (
     <div className="flex h-full flex-col">
       <EChart option={option} height={height} />
@@ -118,13 +144,13 @@ export function PeakGauge({ d, height = 190 }: { d: Dash; height?: number }) {
         <div><div className="text-muted-foreground">오늘 최대 (15분)</div><div className="text-lg font-semibold tabular-nums">{fmt(today, 1)} <span className="text-xs text-muted-foreground">kW</span></div><div className="text-muted-foreground">{d.t?.pki !== undefined ? slotLabel(d.t.pki) : "–"}</div></div>
         <div><div className="text-muted-foreground">이번 달 최대</div><div className="text-lg font-semibold tabular-nums">{fmt(ref, 1)} <span className="text-xs text-muted-foreground">kW</span></div><div className="text-muted-foreground">{d.monthPk ? `${d.monthPk.date.slice(5).replace("-", "/")} ${slotStart(d.monthPk.i)}` : "–"}</div></div>
       </div>
-      <p className="mt-1 text-center text-[11px] text-muted-foreground">계약전력 정보가 없어 이번 달 최대를 100%로 둠 (월초에는 100%에 가깝게 나옴)</p>
+      <p className="mt-1 text-center text-[11px] text-muted-foreground">{note}</p>
     </div>
   );
 }
 
 /** 시간별 사용량: 오늘(막대) vs 어제·지난주 같은 요일(선). 미수신 시간은 노란 띠 */
-export function HourlyCompare({ d, height }: { d: Dash; height: number | string }) {
+export function HourlyCompare({ d, height, mode = "bar" }: { d: Dash; height: number | string; mode?: "bar" | "line" }) {
   const { colorOf } = useFems();
   const option = useMemo<Option>(() => {
     const { base, ax, text } = chartTheme();
@@ -139,23 +165,35 @@ export function HourlyCompare({ d, height }: { d: Dash; height: number | string 
       ...base,
       grid: { left: 8, right: 12, top: 30, bottom: 6, containLabel: true },
       legend: { top: 0, right: 0, textStyle: { color: text, fontSize: 11 }, itemWidth: 14, itemHeight: 8 },
-      tooltip: { ...base.tooltip, valueFormatter: (v: number | null) => (v === null || v === undefined ? "–" : fmt(v, 1) + " kWh") },
+      tooltip: {
+        ...base.tooltip,
+        formatter: (ps: { seriesName: string; value: number | null; color: string; dataIndex: number }[]) => {
+          const h = ps[0]?.dataIndex ?? 0;
+          const out = [`<b>${h}시</b>`];
+          for (const p of ps) out.push(`<span style="color:${typeof p.color === "string" ? p.color : "#4fb0ff"}">■</span> ${p.seriesName} ${p.value === null || p.value === undefined ? "–" : fmt(p.value, 1) + " kWh"}${p.seriesName === "오늘" && d.hourly.tScaled[h] ? " <span style='color:#7cc4ff'>(환산)</span>" : ""}`);
+          if (d.hourly.tScaled[h]) out.push("<span style='opacity:.8'>오늘은 기록된 분만큼으로 1시간을 환산 (예: 30분 기록 ×2)</span>");
+          return out.join("<br/>");
+        },
+      },
       xAxis: { type: "category", data: hrs, ...ax },
       yAxis: { type: "value", name: "kWh", nameTextStyle: { color: text, fontSize: 11, align: "right" }, ...ax, axisLine: { show: false } },
       series: [
-        { type: "bar", name: "오늘", data: d.hourly.t.map((x, h) => (h <= nowH ? x : null)), itemStyle: { color: vgrad("#4fb0ff", "#1d5fd0"), borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18,
+        mode === "line"
+          ? { type: "line", name: "오늘", data: d.hourly.t.map((x, h) => (h > nowH ? null : x)), symbol: "circle", symbolSize: 4, lineStyle: { width: 2.5, color: "#4fb0ff" }, itemStyle: { color: "#4fb0ff" }, areaStyle: { color: vgrad("rgba(79,176,255,0.35)", "rgba(79,176,255,0.02)") },
+            markArea: areas.length ? { silent: true, itemStyle: { color: "rgba(251,179,21,0.13)" }, label: { color: "#fbb315", fontSize: 11, fontWeight: 600, position: "insideTop" }, data: areas } : undefined }
+          : { type: "bar", name: "오늘", data: d.hourly.t.map((x, h) => (h > nowH ? null : d.hourly.tScaled[h] && x !== null ? { value: x, itemStyle: { color: "#4fb0ff", opacity: 0.5, borderColor: "#4fb0ff", borderType: "dashed", borderWidth: 1 } } : x)), itemStyle: { color: vgrad("#4fb0ff", "#1d5fd0"), borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18,
           markArea: areas.length ? { silent: true, itemStyle: { color: "rgba(251,179,21,0.13)" }, label: { color: "#fbb315", fontSize: 11, fontWeight: 600, position: "insideTop" }, data: areas } : undefined },
         { type: "line", name: "어제", data: d.hourly.y, symbol: "none", smooth: 0.2, lineStyle: { width: 2, color: "#a78bfa" }, itemStyle: { color: "#a78bfa" } },
         { type: "line", name: "지난주 같은 요일", data: d.hourly.w, symbol: "none", smooth: 0.2, lineStyle: { width: 2, color: "#fb923c", type: "dashed" }, itemStyle: { color: "#fb923c" } },
       ],
     };
-  }, [d, colorOf]);
+  }, [d, colorOf, mode]);
   return <EChart option={option} height={height} />;
 }
 
 type Measure = "kw" | "v" | "a";
 /** 계측 추이 (TEMS+ 실시간 그래프): kW·전압·전류를 하나씩 골라 봄 (축 하나) — 최근 3시간, 1분 값 */
-export function MeasureTrend({ ids, height }: { ids: string[]; height: number }) {
+export function MeasureTrend({ ids, height }: { ids: string[]; height: number | string }) {
   const { store, version, nameOf, meters } = useFems();
   const [id, setId] = useState(ids[0]);
   const [mz, setMz] = useState<Measure>("kw");
@@ -194,7 +232,9 @@ export function MeasureTrend({ ids, height }: { ids: string[]; height: number })
         <Segmented size="sm" value={mz} onChange={setMz} options={[{ value: "kw", label: "전력 kW" }, { value: "v", label: "전압 V" }, { value: "a", label: "전류 A" }]} />
         {m && m.status !== "online" && <Badge tone="warning">마지막 수신 {m.latest?.ts ? kstHM(m.latest.ts).replace(/(\d\d)(\d\d)/, "$1:$2") : "–"}</Badge>}
       </div>
-      {option ? <EChart option={option} height={height} /> : <Spinner />}
+      {typeof height === "string"
+        ? <div className="min-h-0 flex-1">{option ? <EChart option={option} height="100%" /> : <Spinner />}</div>
+        : option ? <EChart option={option} height={height} /> : <Spinner />}
     </div>
   );
 }

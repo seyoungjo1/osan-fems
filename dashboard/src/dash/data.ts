@@ -1,7 +1,7 @@
-// 시안 A·B·C 공용 데이터: 선택한 계량기들(ids)의 오늘·어제·지난주·이번 달·올해 사용량, 계량기별 현재 상태
+// 화면 공용 데이터: 선택한 계량기들(ids)의 오늘·어제·지난주·이번 달·올해 사용량, 계량기별 현재 상태
 import { useAsync, useFems } from "../state";
 import { loadOverview } from "../overview-data";
-import { coverage, hourlyOf, mergeSummaries } from "../lib/energy";
+import { coverage, mergeSummaries, projected } from "../lib/energy";
 import { kwhUntil } from "../lib/analysis";
 import { addDays, addMonths, nowMinuteKst } from "../lib/kst";
 import type { DaySummary, Meter } from "../lib/types";
@@ -22,7 +22,9 @@ export interface Dash {
   online: number;
   t?: DaySummary; y?: DaySummary; w?: DaySummary; // 오늘·어제·지난주 같은 요일 (선택 계량기 합계)
   tSame: number | null; ySame: number | null; // 지금 시각(끝난 15분)까지 사용량
-  hourly: { t: (number | null)[]; y: (number | null)[]; w: (number | null)[]; miss: number[] };
+  // 그래프용: 일부 분만 기록된 구간은 구간 길이로 환산 (15분에 5분 → ×3). 계량기마다 환산 후 합
+  hourly: { t: (number | null)[]; y: (number | null)[]; w: (number | null)[]; miss: number[]; tScaled: boolean[] };
+  demand: { t: (number | null)[]; y: (number | null)[]; tScaled: boolean[]; yScaled: boolean[] }; // 15분 수요 (kW)
   missSlots: number[]; // 오늘 15분 구간별 기록 없는 계량기 수 (첫 기록 전·아직 안 끝난 구간은 0)
   noToday: string[]; // 오늘 기록이 하나도 없는 계량기
   notOnline: string[]; // 지금 정상 수신이 아닌 계량기
@@ -33,8 +35,11 @@ export interface Dash {
   alerts: Alert[];
 }
 
+function listOf(hist: Record<string, Record<string, DaySummary>>, ids: string[], d: string) {
+  return ids.map((id) => hist[id]?.[d]).filter((x): x is DaySummary => !!x && x.n > 0);
+}
 function merged(hist: Record<string, Record<string, DaySummary>>, ids: string[], d: string) {
-  return mergeSummaries(ids.map((id) => hist[id]?.[d]).filter((x): x is DaySummary => !!x)) ?? undefined;
+  return mergeSummaries(listOf(hist, ids, d)) ?? undefined;
 }
 
 export function useDash(ids: string[]) {
@@ -91,11 +96,15 @@ export function useDash(ids: string[]) {
       for (let i = start; i < doneSlots; i++) if (!c || c[i] === 0) missSlots[i]++;
     });
     const missHour = Array.from({ length: 24 }, (_, h) => Math.max(...missSlots.slice(h * 4, h * 4 + 4)));
+    const [lt, ly, lw] = [today, addDays(today, -1), addDays(today, -7)].map((x) => listOf(hist, ids, x));
+    const ht = projected(lt, 4), hy = projected(ly, 4), hw = projected(lw, 4);
+    const dt = projected(lt, 1), dy = projected(ly, 1);
     return {
       today, rows, online: sel.filter((m) => m.status === "online").length,
       curKw: rows.reduce((a, r) => a + (r.kw ?? 0), 0),
       t, y, w, tSame: kwhUntil(t, nowMin), ySame: kwhUntil(y, nowMin),
-      hourly: { t: t ? hourlyOf(t) : [], y: y ? hourlyOf(y) : [], w: w ? hourlyOf(w) : [], miss: missHour }, missSlots,
+      hourly: { t: ht.v, y: hy.v, w: hw.v, miss: missHour, tScaled: ht.scaled }, missSlots,
+      demand: { t: dt.v.map((x) => (x === null ? null : x * 4)), y: dy.v.map((x) => (x === null ? null : x * 4)), tScaled: dt.scaled, yScaled: dy.scaled },
       noToday: sel.filter((m) => !hist[m.id]?.[today]).map((m) => m.name),
       notOnline: sel.filter((m) => m.status !== "online").map((m) => m.name),
       month: kwhOf(ym), prevMonth: kwhOf(prev), year, prevMonthSame,

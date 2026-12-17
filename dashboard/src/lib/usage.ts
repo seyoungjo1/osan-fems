@@ -38,7 +38,14 @@ export interface UsageData {
   ids: string[];
   startTs: number; endTs: number; // 보는 범위 [start, end)
   future: boolean[]; // 아직 오지 않은 구간
+  // 그래프용 환산값: 일부 분만 기록된 구간은 구간 길이로 환산 (15분에 5분 기록 → ×3, 10분 → ×1.5). 5분·15분·시간별만.
+  est: (number | null)[];
+  estByMeter: Record<string, (number | null)[]>;
+  scaled: { id: string; n: number }[][]; // 구간별로 환산한 계량기와 기록된 분 수
 }
+
+/** 구간 길이(분) 대비 기록된 분 수로 환산하는 단위 */
+export const SCALE_UNITS: Unit[] = ["5m", "15m", "1h"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export function bucketLabel(unit: Unit, ts: number, withDate = true): string {
@@ -83,6 +90,7 @@ export async function loadUsage(store: FemsStore, ids: string[], nameOf: (id: st
   const t: number[] = [];
   const byMeter: Record<string, (number | null)[]> = Object.fromEntries(ids.map((id) => [id, [] as (number | null)[]]));
   const partOf: Record<string, boolean[]> = Object.fromEntries(ids.map((id) => [id, [] as boolean[]]));
+  const minsOf: Record<string, number[]> = Object.fromEntries(ids.map((id) => [id, [] as number[]])); // 구간별 기록된 분 수
 
   if (unit === "1M") {
     const from = kstDate(startTs).slice(0, 7), to = kstDate(endTs - 1).slice(0, 7);
@@ -125,11 +133,12 @@ export async function loadUsage(store: FemsStore, ids: string[], nameOf: (id: st
           const d = kstDate(ts);
           const s = sums[id]?.[d];
           const i0 = Math.round((ts - dateStartTs(d)) / 900);
-          if (!s) { byMeter[id].push(null); partOf[id].push(false); continue; }
+          if (!s) { byMeter[id].push(null); partOf[id].push(false); minsOf[id].push(0); continue; }
           const c = coverage(s);
           let v = 0, n = 0;
           for (let k = 0; k < per; k++) if (c[i0 + k] > 0) { v += s.d?.[i0 + k] ?? 0; n += c[i0 + k]; }
           byMeter[id].push(n ? v : null);
+          minsOf[id].push(n);
           const done = ts + step <= now - 600; // 끝난 지 10분 지난 구간만 (Shelly는 5분마다 묶어 보냄)
           const expect = (Math.min(ts + step, now) - Math.max(ts, firstTs[id])) / 60;
           partOf[id].push(n > 0 && done && n < expect - 0.5);
@@ -149,6 +158,7 @@ export async function loadUsage(store: FemsStore, ids: string[], nameOf: (id: st
           let v = 0, n = 0;
           for (let k = 0; k < per; k++) { const x = ser[di].e[m0 + k]; if (x !== null && x !== undefined) { v += x / 1000; n++; } }
           byMeter[id].push(n ? v : null);
+          minsOf[id].push(n);
           const done = ts + step <= now - 600;
           const expect = (Math.min(ts + step, now) - Math.max(ts, firstTs[id])) / 60;
           partOf[id].push(n > 0 && done && n < expect - 0.5);
@@ -182,9 +192,29 @@ export async function loadUsage(store: FemsStore, ids: string[], nameOf: (id: st
     miss.push(mn.length); missNames.push(mn);
     part.push(pn.length); partNames.push(pn);
   }
+  // 그래프용 환산값
+  const len = step / 60;
+  const canScale = SCALE_UNITS.includes(unit);
+  const estByMeter: Record<string, (number | null)[]> = {};
+  const scaled: { id: string; n: number }[][] = t.map(() => []);
+  for (const id of ids) {
+    estByMeter[id] = byMeter[id].map((x, i) => {
+      if (x === null || x === undefined) return null;
+      const n = minsOf[id][i] ?? len;
+      if (!canScale || !n || n >= len) return round(x);
+      scaled[i].push({ id, n });
+      return round((x * len) / n);
+    });
+  }
+  const est = total.map((x, i) => {
+    if (x === null) return null;
+    let v = 0;
+    for (const id of ids) v += estByMeter[id][i] ?? 0;
+    return round(v);
+  });
   for (const id of ids) byMeter[id] = byMeter[id].map((x) => (x === null || x === undefined ? null : round(x)));
   const withDate = unit !== "1M" && unit !== "1d" && (endTs - startTs > 86400 || kstDate(startTs) !== today);
-  return { unit, t, labels: t.map((x) => bucketLabel(unit, x, withDate)), total, miss, part, missNames, partNames, byMeter, ids, startTs, endTs, future };
+  return { unit, t, labels: t.map((x) => bucketLabel(unit, x, withDate)), total, miss, part, missNames, partNames, byMeter, ids, startTs, endTs, future, est, estByMeter, scaled };
 }
 
 const round = (x: number) => Math.round(x * 10000) / 10000;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
-import { detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
+import { detectMode, demandOf, hourlyOf, mergeSummaries, projected, summarize, toSeries, unbalance, powerFactor } from "./energy";
 import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
 import type { DayLog, LogRec } from "./types";
 import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, remap } from "./clock";
@@ -229,3 +229,27 @@ describe("직접 고른 시간대 뒤에 기기 시계가 한국시간으로 바
   });
 });
 
+
+describe("일부 분만 기록된 구간 환산 (그래프용)", () => {
+  // 60kW 일정 부하 = 1분 1000Wh
+  const day = (mins: number[]) => { const log: DayLog = {}; for (const m of mins) log[kstHM(dateStartTs(DATE) + m * 60)] = rec(m, 60000); return summarize(toSeries(DATE, log), false); };
+  it("15분 구간: 5분 기록 ×3, 10분 ×1.5, 15분 그대로", () => {
+    const s = day([...Array.from({ length: 5 }, (_, k) => k), ...Array.from({ length: 10 }, (_, k) => 15 + k), ...Array.from({ length: 15 }, (_, k) => 30 + k)]);
+    const p = projected([s], 1);
+    expect(p.v[0]).toBeCloseTo(15, 6); // 5kWh × 3
+    expect(p.v[1]).toBeCloseTo(15, 6); // 10kWh × 1.5
+    expect(p.v[2]).toBeCloseTo(15, 6);
+    expect(p.scaled.slice(0, 3)).toEqual([true, true, false]);
+    expect(p.v[3]).toBeNull();
+    expect(s.kwh).toBeCloseTo(30, 6); // 하루 합계는 실측 그대로
+  });
+  it("계량기마다 따로 환산한 뒤 더함 (한 대는 15분, 한 대는 5분)", () => {
+    const a = day(Array.from({ length: 15 }, (_, k) => k)), b = day(Array.from({ length: 5 }, (_, k) => k));
+    expect(projected([a, b], 1).v[0]).toBeCloseTo(30, 6); // 15 + 5×3
+  });
+  it("시간 단위: 30분 기록 ×2", () => {
+    const p = projected([day(Array.from({ length: 30 }, (_, k) => k))], 4);
+    expect(p.v[0]).toBeCloseTo(60, 6);
+    expect(p.scaled[0]).toBe(true);
+  });
+});

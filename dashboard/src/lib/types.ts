@@ -85,4 +85,5 @@ export interface AppConfig {
   secret: string;
   title?: string;
   demo?: boolean;
+  server?: boolean; // Cloudflare 사이트 (같은 주소의 Worker가 비밀 문자열을 붙여 전달, 로그인은 Worker가 확인)
 }

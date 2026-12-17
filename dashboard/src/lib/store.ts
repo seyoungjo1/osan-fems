@@ -46,6 +46,7 @@ export class FemsStore {
   private summaryRangeLoaded = new Map<string, Set<string>>(); // id -> 불러온 달 "YYYY-MM"
   private logDates = new Map<string, { at: number; dates: string[] }>();
   private computing = new Map<string, Promise<void>>();
+  private monthMem = new Map<string, number>(); // "id|YYYY-MM" -> 확정된 지난달 kWh
   /** 계량기별 시계 보정 이력 (fems/{S}/_meta/clock) */
   clock = new Map<string, ClockHist>();
   /** 기기 시계 기준 마지막 기록 시각 (latest.ts 원본) */
@@ -220,6 +221,7 @@ export class FemsStore {
     this.summaryCache.delete(id);
     this.summaryRangeLoaded.delete(id);
     this.logDates.delete(id);
+    for (const k of [...this.monthMem.keys()]) if (k.startsWith(id + "|")) this.monthMem.delete(k);
     await this.db.del(`${DAILY}/${id}`).catch((e) => { this.writeFailed = true; this.lastError = String(e); });
     await this.db.del(`${MONTHLY}/${id}`).catch(() => {});
   }
@@ -353,6 +355,7 @@ export class FemsStore {
     const cache = this.summaryCache.get(id) ?? {};
     this.summaryCache.set(id, cache);
     this.rawCache.delete(id + "|" + date);
+    this.monthMem.delete(id + "|" + date.slice(0, 7));
     await this.computeDay(id, date, cache);
     return cache[date];
   }
@@ -368,8 +371,12 @@ export class FemsStore {
     const dates = await this.datesOf(id);
     if (!dates.length || ym < dates[0].slice(0, 7) || ym > cur) return 0;
     if (ym < cur) {
+      // 확정된 지난달은 이번 세션 동안 기억 (모듈 칸 여러 개가 같은 값을 다시 받지 않게)
+      const key = id + "|" + ym;
+      const mem = this.monthMem.get(key);
+      if (mem !== undefined) return mem;
       const c = await this.db.get<{ kwh: number; fin: boolean }>(`${MONTHLY}/${id}/${ym}`).catch(() => null);
-      if (c?.fin) return c.kwh;
+      if (c?.fin) { this.monthMem.set(key, c.kwh); return c.kwh; }
     }
     const sums = Object.values(await this.summaries(id, ym + "-01", ym === cur ? today : monthLast(ym)));
     const kwh = Math.round(sums.reduce((a, s) => a + s.kwh, 0) * 1000) / 1000;

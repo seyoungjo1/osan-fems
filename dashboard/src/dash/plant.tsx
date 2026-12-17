@@ -1,11 +1,10 @@
-// 설비 현황 조각: 계통도(공장 › 대분류 › 중·소분류 › 계량기), 실시간 부하(15분 수요), 월별 사용량, 오늘 사용 비중
+// 설비 구성 현황 조각: 계통도(공장 › 대분류 › 중·소분류 › 계량기), 실시간 부하(15분 수요), 월별 사용량, 오늘 사용 비중
 // 참고: 동아TG FEMS 전체 현황(계통도 위 패널별 실시간 값), TEMS 지도형(공장별 현황), MyEMS 대형 화면
 import { useMemo } from "react";
 import { useFems } from "../state";
 import { EChart, chartTheme, type Option } from "../components/EChart";
 import { cn, fmt } from "../components/ui";
 import { type GroupNode, buildTree } from "../lib/groups";
-import { demandOf } from "../lib/energy";
 import { fmtAgo, nowMinuteKst, slotLabel } from "../lib/kst";
 import type { Meter } from "../lib/types";
 import type { Dash } from "./data";
@@ -93,13 +92,14 @@ function MeterTile({ m, d }: { m: Meter; d: Dash }) {
 }
 
 /** 오늘 15분 수요: 오늘 vs 어제 (kW). 미수신 구간 노란 띠 */
-export function DemandCompare({ d, height }: { d: Dash; height: number | string }) {
+export function DemandCompare({ d, height, mode = "area" }: { d: Dash; height: number | string; mode?: "area" | "line" }) {
   const { colorOf } = useFems();
   const option = useMemo<Option>(() => {
     const { base, ax, text } = chartTheme();
     const cur = Math.floor(nowMinuteKst() / 15);
-    const t = d.t ? demandOf(d.t, false).map((x, i) => (i < cur ? x : null)) : [];
-    const y = d.y ? demandOf(d.y, false) : [];
+    // 일부 분만 기록된 구간(지금 진행 중인 15분 포함)은 15분으로 환산 (5분 기록 ×3, 10분 ×1.5)
+    const t = d.demand.t.map((x, i) => (i <= cur ? x : null));
+    const y = d.demand.y;
     const areas: unknown[] = [];
     const miss = d.missSlots;
     for (let i = 0; i < 96; i++) if (miss[i] > 0) { let j = i; while (j + 1 < 96 && miss[j + 1] > 0) j++; areas.push([{ xAxis: i, name: `${Math.max(...miss.slice(i, j + 1))}대 미수신` }, { xAxis: j }]); i = j; }
@@ -107,16 +107,23 @@ export function DemandCompare({ d, height }: { d: Dash; height: number | string 
       ...base,
       grid: { left: 8, right: 12, top: 30, bottom: 6, containLabel: true },
       legend: { top: 0, right: 0, textStyle: { color: text, fontSize: 11 }, itemWidth: 14, itemHeight: 8 },
-      tooltip: { ...base.tooltip, valueFormatter: (v: number | null) => (v === null || v === undefined ? "–" : fmt(v, 1) + " kW") },
+      tooltip: {
+        ...base.tooltip,
+        formatter: (ps: { seriesName: string; value: number | null; color: string; dataIndex: number }[]) => {
+          const i = ps[0]?.dataIndex ?? 0;
+          const sc = (n: string) => (n === "오늘" ? d.demand.tScaled[i] : d.demand.yScaled[i]);
+          return [`<b>${slotLabel(i)}</b>`, ...ps.map((p) => `<span style="color:${p.color}">■</span> ${p.seriesName} ${p.value === null || p.value === undefined ? "–" : fmt(p.value, 1) + " kW"}${p.value !== null && sc(p.seriesName) ? " <span style='color:#7cc4ff'>(일부 분 → 15분 환산)</span>" : ""}`)].join("<br/>");
+        },
+      },
       xAxis: { type: "category", data: Array.from({ length: 96 }, (_, i) => slotLabel(i).split("~")[0]), ...ax, axisLabel: { ...ax.axisLabel, interval: 15 } },
       yAxis: { type: "value", name: "kW", nameTextStyle: { color: text, fontSize: 11, align: "right" }, ...ax, axisLine: { show: false } },
       series: [
-        { type: "line", name: "오늘", data: t, symbol: "none", lineStyle: { width: 2, color: "#38bdf8" }, itemStyle: { color: "#38bdf8" }, areaStyle: { color: vgrad("rgba(56,189,248,0.40)", "rgba(56,189,248,0.02)") },
+        { type: "line", name: "오늘", data: t, symbol: "none", lineStyle: { width: 2, color: "#38bdf8" }, itemStyle: { color: "#38bdf8" }, areaStyle: mode === "area" ? { color: vgrad("rgba(56,189,248,0.40)", "rgba(56,189,248,0.02)") } : undefined,
           markArea: areas.length ? { silent: true, itemStyle: { color: "rgba(251,179,21,0.13)" }, label: { color: "#fbb315", fontSize: 10, position: "insideTop" }, data: areas } : undefined },
         { type: "line", name: "어제", data: y, symbol: "none", lineStyle: { width: 1.5, color: "#a78bfa", type: "dashed" }, itemStyle: { color: "#a78bfa" } },
       ],
     };
-  }, [d, colorOf]);
+  }, [d, colorOf, mode]);
   return <EChart option={option} height={height} />;
 }
 

@@ -83,7 +83,7 @@ body {
   @apply bg-background text-foreground antialiased;
   font-feature-settings: "tnum" 1; /* 숫자 폭 고정 */
 }
-* { @apply border-border; }
+@layer base { * { @apply border-border; } }
 ::selection { background: color-mix(in srgb, var(--primary) 25%, transparent); }
 
 /* 인쇄(보고서): 사이드바·버튼 숨김 */
@@ -91,3 +91,25 @@ body {
   .no-print { display: none !important; }
   body { background: white; }
 }
+
+/* 모듈 칸 (react-grid-layout): 끌 때 자리 표시·크기 조절 손잡이를 테마 색으로 */
+.board-grid .react-grid-item.react-grid-placeholder {
+  background: var(--primary);
+  opacity: 0.16;
+  border-radius: 12px;
+  border: 2px dashed var(--primary);
+}
+.board-grid .react-grid-item > .react-resizable-handle {
+  opacity: 0.55;
+  z-index: 10;
+}
+.board-grid .react-grid-item > .react-resizable-handle::after {
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--muted-foreground);
+  border-bottom: 2px solid var(--muted-foreground);
+}
+.board-grid .react-grid-item:hover > .react-resizable-handle { opacity: 1; }
+.board-grid .react-grid-item.react-draggable-dragging > section { box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.45); }

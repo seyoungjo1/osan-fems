@@ -4,7 +4,7 @@
 외주 대신 시판 전력량계와 Firebase로 저비용 구축하고, 전력 절감 실적을 데이터로 입증하는 것이 목적입니다.
 
 - 최종 작성: 2026-12-17
-- 현재 단계: **스크립트 작성 및 PC 시뮬레이션 검증 완료 / 실기기·실DB 미검증**
+- 현재 단계: **계량기 2대(#7·#8) 실제 수신 중 · 대시보드(Cloudflare 사이트) 운영 시작 / 로그인·사용자별 화면 설정 추가**
 
 ---
 
@@ -15,9 +15,12 @@ Shelly Pro 3EM-400 (분전반)
    │  Wi-Fi, HTTPS (5분마다 1분 기록 5개를 묶어 전송)
    ▼
 Firebase Realtime Database (프로젝트: osan-fems)
-   │
+   │  비밀 문자열은 Cloudflare Worker 비밀값으로만 보관
    ▼
-대시보드 (미작성)
+Cloudflare Worker (osan-fems.osan-top.workers.dev)
+   │  로그인 확인 → Firebase 요청을 대신 전달 (원본 1분 기록은 쓰기 금지)
+   ▼
+대시보드 (React, HTML 한 파일) — 브라우저
 ```
 
 | 항목 | 내용 |
@@ -37,6 +40,12 @@ Firebase Realtime Database (프로젝트: osan-fems)
 | `shelly/shelly_firebase.js` | Shelly 웹 화면 Scripts에 붙여 넣는 전송 스크립트 |
 | `firebase/database.rules.json` | Realtime Database 보안 규칙 |
 | `test/test_sim.js` | Shelly·Firebase를 흉내 낸 PC 시뮬레이션 테스트 (`node test/test_sim.js`) |
+| `dashboard/` | 대시보드 (React 19 + TypeScript + Vite + Tailwind, 그래프는 Apache ECharts, 모듈 칸은 react-grid-layout) |
+| `cloudflare/worker.js`, `cloudflare/deploy.mjs` | Cloudflare 사이트: 로그인·세션, Firebase 전달(비밀 문자열을 서버에서 붙임), 배포 스크립트 |
+| `cloudflare/test-worker.mjs` | 사이트 로그인·권한·경로 막기 시험 (모의 Firebase로 실행) |
+| `tools/mock-firebase.mjs` | 모의 Firebase (가짜 계량기 4대, 시연·개발용) |
+| `tools/verify-db.mjs` | 실제 Firebase 전체 기록 점검 (빠진 분·중복·규칙 위반·시계 차이) |
+| `docs/BENCHMARK.md` | 화면 설계 때 참고한 FEMS 제품·공개 프로젝트 목록과 본 범위 |
 
 **⚠ 이 저장소는 공개(public)입니다.** 스크립트와 규칙의 `SECRET_HERE` 자리에 들어갈 실제 비밀 문자열은 저장소에 넣지 않았습니다. 실제 값은 담당자(조세영 과장)가 따로 보관합니다. 스크립트와 규칙에 **같은 값**을 넣어야 합니다. 값이 노출되면 새 문자열(영문·숫자 20자 이상)로 바꿔 두 곳 모두 교체하세요.
 
@@ -51,6 +60,17 @@ Firebase Realtime Database (프로젝트: osan-fems)
 | Realtime Database 사용 (Firestore 아님) | REST 형식이 단순해서 Shelly 스크립트로 다루기 쉬움 |
 
 ## 4. 데이터 구조
+
+대시보드가 만들어 두는 경로 (원본 `log`는 건드리지 않음):
+
+| 경로 | 내용 |
+|---|---|
+| `_daily/{id}/{YYYY-MM-DD}` | 하루 요약 (15분 사용량 96칸·기록된 분 수·최대수요 등). 지난 날을 한 번 계산하면 다시 내려받지 않음 |
+| `_monthly/{id}/{YYYY-MM}` | 지난달 사용량 (확정된 달만) |
+| `_meta/meters/{id}` | 설비 매핑: 이름·대분류·중분류·소분류·분전반·메모·순서 |
+| `_meta/clock/{id}/{기기 시각}` | 기기 시계 보정 이력: 숫자(초) 또는 시간대 이름(예: `Europe/London`) |
+| `_meta/clockobs/{id}` | 아직 보정하지 않은 시계 차이 (처음·마지막으로 본 시각). 2시간 이어지면 자동 보정 |
+| `_users/{아이디}` | 로그인 사용자: 이름·권한·비밀번호 기록(솔트+HMAC)·사람별 화면 설정. **사이트에서는 Worker만 읽고 씀** |
 
 경로: `fems/{SECRET}/{METER_ID}/...` — `METER_ID`는 비워 두면 기기 고유 ID(`Shelly.getDeviceInfo().id`, 예: `shellypro3em-a8032ab12345`, 없으면 MAC)로 자동 지정
 
@@ -89,6 +109,38 @@ fems/{SECRET}/shellypro3em-xxxxxxxxxxxx/
 
 Shelly 스크립트 제약 때문에 `const`, 화살표 함수, 함수 끌어올리기(hoisting)를 쓰지 않았고, 날짜 계산은 `Date` 객체 대신 계산식으로 했습니다.
 
+## 5-1. 대시보드
+
+**화면** (왼쪽 메뉴)
+- 모니터링: 종합 대시보드(기본 첫 화면) · 사용량 보기(가운데가 모듈 칸) · 설비 구성 현황(계통도) · 사용량 조회
+- 분석: 부하 곡선 · 최대수요 · 계량기 비교 · 전력 품질 · 기저부하
+- 관리: 알림 · 설비 매핑 · 데이터 관리 · 사용자·화면 설정
+- 사용량 그래프 단위: 1분 › 5분 › 15분 › 시간별 › 일별 › 월별, X축 범위는 단위별 버튼 + 휠·아래 막대로 조절
+- 일부 분만 기록된 구간(예: 지금 진행 중인 15분에 5분만 들어옴)은 **그래프에서만** 구간 길이로 환산 (5분 ×3, 10분 ×1.5, 시간별은 60÷기록 분). 옅은 막대·"환산" 표시. 합계·최대수요는 실측 그대로
+- 수신이 끊긴 계량기가 있으면 합계는 나머지 계량기 값으로 보이고, 그 구간은 노란 띠("n대 미수신")
+- 테마: 다크(남색)·라이트, 위쪽 막대 버튼. 1920×1080 크롬 창(보이는 높이 약 950px)에 스크롤 없이 맞춤
+
+**로그인·사용자별 화면**
+- 처음 접속(`_users`가 비어 있을 때): `admin` / `1234`(관리자), `test` / `1234`(일반) 계정이 만들어짐 → **로그인 뒤 바로 비밀번호를 바꿀 것** (사용자·화면 설정 화면)
+- 사람마다 저장: 테마, 시작 화면, 메뉴 접기, 대상, 즐겨찾기, 사용량 보기 화면들
+- 즐겨찾기: 위쪽 막대 제목 옆 ☆ → 지금 화면(대상·사용량 보기 칸 배치 포함)이 사이드바 맨 위 "즐겨찾기"에 들어감
+- 사용량 보기 가운데: 기본은 가운데를 2×2로 나눠 왼쪽 위 한 칸(1/4)에 공장 전체, 나머지 세 칸을 위아래로 나눈 6칸. 칸 제목 줄을 끌어 옮기고 오른쪽 아래 모서리를 끌어 크기 조절, ⚙ 로 대상(전체·대/중/소분류·설비·오늘 사용량 n위)·보기(사용량·전력·15분 수요·시간별 비교·비중·숫자 요약·계측)·그래프 형식·단위 선택. 화면을 여러 개 만들어 골라 볼 수 있음
+- 권한: 관리자 = 설비 매핑 수정·사용자 관리. 일반 = 보기 + 자기 화면 설정. 사이트에서 원본 1분 기록(`log`)은 누구도 바꾸거나 지울 수 없음
+- PC에서 연 HTML(`npm run html`)·예시 화면은 서버가 없어서 로그인이 **사람별 화면 설정용일 뿐 보호 기능이 아님**
+
+**실행·배포**
+```
+cd dashboard && npm install
+npm run mock            # 모의 Firebase (http://localhost:9000, 비밀 문자열 DEMO)
+npm run dev             # http://localhost:5173/?config=demo  (예시 데이터)
+npm test                # 계산·환산·로그인 단위 시험
+node ../cloudflare/test-worker.mjs   # 사이트 로그인·권한 시험 (모의 Firebase를 스스로 띄움)
+npm run html -- cloudflare           # Cloudflare용 HTML 한 파일 (비밀 문자열 없음)
+CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... node ../cloudflare/deploy.mjs
+```
+- `dashboard/public/config.json`(실제 dbUrl·secret)은 저장소에 없음 — 담당자 보관. 배포 스크립트가 여기서 secret을 읽어 Worker 비밀값으로만 올림
+- 회사 로고는 `dashboard/src/brand/logo.png`에 두고 빌드 (공개 저장소라 로고 파일은 넣지 않음, `.gitignore`). 없으면 기본 아이콘
+
 ## 6. 검증 현황
 
 **완료 (PC 시뮬레이션, `test/test_sim.js`)**
@@ -102,9 +154,13 @@ Shelly 스크립트 제약 때문에 `const`, 화살표 함수, 함수 끌어올
 - 응답 성공 판정을 공식 예제처럼 200~299로 넓힘, `print`를 문자열 하나로 합쳐 출력
 - `SSL_CA` 설정 추가 (아래 미검증 5)
 
+**실제 수신 (2026-12-17, `tools/verify-db.mjs`)**
+- #7: 06:01~06:30(기기 시계가 영국 시간으로 9시간 늦게 기록) 뒤 끊겼다가 15:01부터 한국 시간으로 다시 들어옴. 이때 대시보드에 #7을 "영국 시간대"로 직접 지정해 둔 상태라 자동 감지가 꺼져 있어 새 기록이 9시간 밀려 보였음 → 직접 지정해도 계속 감지하도록 고치고, 사이트에서 "한국시간으로 보정"을 눌러 맞춤 (옛 기록은 +9시간, 15:01 이후는 그대로)
+- #8: 14:45부터 수신. 1분 기록 중 2건(15:07, 15:15)에서 `e × 60`(1분 평균 전력)이 `pmax`(그 1분 상별 최대 전력 합)보다 큼 — 원인 미확인
+
 **미검증 — 실기기에서 반드시 확인**
 1. **Firebase가 `X-HTTP-Method-Override: PATCH`를 받는지.** 공식 문서에는 POST로 다른 메서드를 대신 보낼 수 있다고 되어 있지만 예시는 DELETE뿐임. 안 되면 Shelly 콘솔에 `FAIL`과 응답 코드가 찍힘 → 대안: 기록마다 PUT으로 개별 전송
-2. **1분 기록의 `a_total_act_energy`가 그 1분 사용량인지, 누적값인지.** 공식 문서에 명시가 없음. 첫 전송 뒤 `latest.e_total`의 증가분과 `log`의 `e` 합계를 비교해서 확인
+2. **1분 기록의 `a_total_act_energy`가 그 1분 사용량인지, 누적값인지.** 공식 문서에 명시가 없음. 첫 전송 뒤 `latest.e_total`의 증가분과 `log`의 `e` 합계를 비교해서 확인. #8에서 두 값이 다른 구간이 있었으나, 그 판단은 공식 문서에 없는 가정(누적값의 기준 시점 등)에 기대고 있어 **결론 내지 않고 열어 둠** — Shelly 공식 앱의 CSV와 같은 구간을 나란히 비교해서 확인 필요
 3. Shelly 본체가 1분 기록을 며칠 보관하는지 (공식 문서에 없음). 통신 장애가 이보다 길면 그 구간은 메울 수 없음
 4. Shelly가 연결할 회사 Wi-Fi가 2.4GHz인지, 외부 인터넷(Google 주소)으로 나가는지
 5. **Shelly 기본 인증서 묶음(ca.pem)이 Firebase(Google Trust Services) 인증서를 믿는지.** 목록이 공식 문서에 없음. 인증서 오류로 실패하면 GTS Root R1을 Settings → TLS Configuration의 CA 묶음에 올리고 `SSL_CA = "user_ca.pem"`. 임시로 `"*"`(검증 끔)도 가능하나 비권장
@@ -115,10 +171,11 @@ Shelly 스크립트 제약 때문에 `const`, 화살표 함수, 함수 끌어올
 - [ ] Firebase 콘솔에서 Realtime Database 생성. 웹 설정에 `databaseURL`이 아직 없음 → 생성 후 실제 주소를 스크립트 `DB_URL`에 반영. 현재 값은 싱가포르(asia-southeast1) 기준 추정 주소 `https://osan-fems-default-rtdb.asia-southeast1.firebasedatabase.app`
 - [ ] `firebase/database.rules.json`에 실제 비밀 문자열을 넣어 규칙 탭에 게시
 - [ ] Shelly 웹 화면 Scripts에 `shelly/shelly_firebase.js`를 붙여 넣고 실행 → 콘솔에 `OK 5 records` 확인 → 자동 실행 켜기
-- [ ] 6장의 미검증 항목 1, 2 확인
-- [ ] 대시보드 작성 — `latest`와 일별 요약만 읽게 할 것 (전체 이력을 매번 내려받으면 무료 다운로드 한도를 금방 넘음)
-- [ ] 15분 단위 피크, 시간대별(경부하·중간·최대부하) 요금 환산, 생산량 대비 원단위(kWh/톤) 계산
-- [ ] 계량기 번호 ↔ 설치 위치·설비 대응표
+- [ ] 6장의 미검증 항목 2 확인 (#8 1분 기록 vs 누적값), #8 `e×60 > pmax` 2건 원인
+- [x] 대시보드 작성 (Cloudflare 사이트, 일별 요약만 읽음)
+- [ ] 사이트 `admin`·`test` 비밀번호 바꾸기 (처음 값 1234)
+- [ ] 설비 매핑 화면에서 계량기별 이름·대분류·중분류·소분류 입력
+- [ ] 요금 환산·원단위는 넣지 않음 (요금표·생산량 자료를 자동으로 받을 방법이 없어 제외). 역률은 무효전력을 제대로 못 잡아 제외
 
 ## 8. 용량·요금 주의
 
@@ -138,3 +195,4 @@ Shelly 스크립트 제약 때문에 `const`, 화살표 함수, 함수 끌어올
 - Shelly 공식 스크립트 예제: https://github.com/ALLTERCO/shelly-script-examples
 - Firebase Realtime Database REST API: https://firebase.google.com/docs/reference/rest/database
 - Firebase Realtime Database 요금: https://firebase.google.com/docs/database/usage/billing
+- 화면 설계 때 참고한 FEMS 화면·공개 프로젝트: [docs/BENCHMARK.md](docs/BENCHMARK.md)

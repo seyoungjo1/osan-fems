@@ -5,3 +5,5 @@ dist-html
 public/config.json
 public/config.*.local.json
 *.tsbuildinfo
+# 회사 로고 (공개 저장소에 넣지 않음 — 빌드할 때만 이 자리에 두면 화면에 들어감)
+src/brand/

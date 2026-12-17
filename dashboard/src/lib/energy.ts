@@ -246,6 +246,29 @@ export function mergeSummaries(list: DaySummary[]): DaySummary | null {
   return out;
 }
 
+/**
+ * 일부 분만 기록된 구간을 구간 길이로 환산 (그래프 전용 — 합계·최대수요는 실측 그대로).
+ * 15분 구간에 5분만 있으면 ×3, 10분이면 ×1.5 (= 15 ÷ 기록된 분). 계량기마다 따로 환산한 뒤 더함.
+ * per = 묶을 15분 구간 수 (1 = 15분, 4 = 1시간). 기록이 하나도 없는 구간은 null (미수신으로 표시).
+ */
+export function projected(list: DaySummary[], per: 1 | 4 = 1): { v: (number | null)[]; scaled: boolean[] } {
+  const n = SLOTS / per;
+  const v: (number | null)[] = new Array(n).fill(null);
+  const scaled: boolean[] = new Array(n).fill(false);
+  for (const s of list) {
+    const c = coverage(s);
+    for (let b = 0; b < n; b++) {
+      let x = 0, m = 0;
+      for (let k = 0; k < per; k++) { const i = b * per + k; if (c[i] > 0) { x += s.d?.[i] ?? 0; m += c[i]; } }
+      if (!m) continue;
+      const len = 15 * per;
+      if (m < len) { x *= len / m; scaled[b] = true; }
+      v[b] = (v[b] ?? 0) + x;
+    }
+  }
+  return { v, scaled };
+}
+
 /** 부하율(%) = 평균 수요 / 최대 수요 × 100 (기록된 시간 기준) */
 export function loadFactor(s: DaySummary): number | null {
   if (!s.pk || !s.n) return null;

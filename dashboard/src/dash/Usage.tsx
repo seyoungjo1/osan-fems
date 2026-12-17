@@ -25,7 +25,7 @@ export default function Usage() {
   const nB = u ? u.total.filter((x) => x !== null).length : 0;
 
   return (
-    <div className="grid h-[calc(100vh-76px)] min-h-[940px] grid-cols-[240px_minmax(0,1fr)_300px] gap-3">
+    <div className="grid h-[calc(100vh-76px)] min-h-[700px] grid-cols-[240px_minmax(0,1fr)_300px] gap-3">
       <Panel title="검침 대상" icon={<FolderTree />} accent="sky" bodyClass="overflow-auto p-2"><TargetTree /></Panel>
 
       <div className="flex min-h-0 flex-col gap-3">

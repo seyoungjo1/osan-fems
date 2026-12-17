@@ -2,8 +2,10 @@
 //
 // 필요: 환경변수 CLOUDFLARE_API_TOKEN (Workers 편집 권한), CLOUDFLARE_ACCOUNT_ID
 //       dashboard/public/config.json (dbUrl, secret) — 비밀 문자열은 Worker 비밀값으로만 올라감
-// 선택: SITE_PASSWORD (설정하면 접속 비밀번호), WORKER_NAME (기본 osan-fems)
+// 선택: WORKER_NAME (기본 osan-fems)
 // 순서: cd dashboard && npm run html -- cloudflare  →  node ../cloudflare/deploy.mjs
+// 로그인: 사이트에서 아이디·비밀번호로 로그인 (Worker가 Firebase _users 로 확인). 처음에는 admin / 1234(관리자)·test / 1234(일반) → 바로 비밀번호를 바꾸세요
+// 시험: node cloudflare/test-worker.mjs (모의 Firebase로 로그인·권한·경로 막기 확인, 배포 전에 실행)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +31,6 @@ const bindings = [
   { type: "plain_text", name: "FIREBASE_URL", text: cfg.dbUrl },
   { type: "secret_text", name: "FEMS_SECRET", text: cfg.secret },
 ];
-if (process.env.SITE_PASSWORD) bindings.push({ type: "secret_text", name: "SITE_PASSWORD", text: process.env.SITE_PASSWORD });
 
 const api = (p, init) => fetch(`https://api.cloudflare.com/client/v4/accounts/${acct}${p}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init?.headers || {}) } }).then((r) => r.json());
 

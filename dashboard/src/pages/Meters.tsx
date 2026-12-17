@@ -19,7 +19,8 @@ const FIELDS: { k: keyof MeterInfo; label: string; ph: string; w: string }[] = [
 ];
 
 export default function MetersPage() {
-  const { store, refresh } = useFems();
+  const { store, refresh, user } = useFems();
+  const canEdit = user.role === "admin"; // 설비 매핑(_meta/meters)은 관리자만 저장 (사이트 서버도 같은 규칙)
   const all = store.all;
   const init = useMemo(() => Object.fromEntries(all.map((m) => [m.id, { ...(m.info ?? {}) }])) as Record<string, MeterInfo>, [all]);
   const [edit, setEdit] = useState<Record<string, MeterInfo>>(init);
@@ -52,9 +53,10 @@ export default function MetersPage() {
           desc="Firebase에 자동으로 생긴 계량기 ID마다 설치 위치와 측정 설비를 적어 두면, 모든 화면에서 이 이름으로 보이고 계량기 선택 목록이 공장·건물별로 묶입니다."
           action={<div className="flex gap-2">
             <Button size="sm" onClick={exportCsv}><Download className="size-3.5" />CSV</Button>
-            <Button size="sm" variant="primary" onClick={save} disabled={saving || dirty.length === 0}><Save className="size-3.5" />{saving ? "저장 중…" : dirty.length ? `저장 (${dirty.length})` : "저장"}</Button>
+            <Button size="sm" variant="primary" onClick={save} disabled={!canEdit || saving || dirty.length === 0} title={canEdit ? undefined : "설비 매핑은 관리자만 바꿀 수 있습니다"}><Save className="size-3.5" />{saving ? "저장 중…" : dirty.length ? `저장 (${dirty.length})` : "저장"}</Button>
           </div>} />
         <CardBody className="px-0">
+          {!canEdit && <div className="px-5 pb-3 text-sm text-muted-foreground">설비 매핑 저장은 관리자만 할 수 있습니다 (보기·CSV 내려받기는 가능).</div>}
           {err != null && <div className="px-5 pb-3"><ErrorBox error={err} /></div>}
           {msg && <div className="px-5 pb-3 text-sm text-text-good">{msg}</div>}
           <Table>

@@ -6,8 +6,9 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23257de0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M13 2 3 14h9l-1 8 10-12h-9l1-8z'/></svg>" />
     <title>오산공장 FEMS</title>
     <script>
-      // 남색 대시보드 테마 (국내 FEMS 종합 화면 방식). 깜박임 없이 먼저 적용
-      document.documentElement.classList.add("dark", "navy");
+      // 테마: 다크(남색, 기본) 또는 라이트. 로그인 뒤에는 사용자 설정을 따름. 깜박임 없이 먼저 적용
+      if (localStorage.getItem("fems.theme") === "light") document.documentElement.classList.add("light");
+      else document.documentElement.classList.add("dark", "navy");
     </script>
   </head>
   <body>
