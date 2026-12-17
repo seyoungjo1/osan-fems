@@ -10,6 +10,7 @@ let METER_ID = "m01";                        // 계량기 이름 (기기마다 �
 let SEND_SEC = 300;                          // 묶음 단위 5분
 let WAIT_SEC = 20;                           // 정각 뒤 본체가 마지막 1분 기록을 저장할 때까지 기다림
 let MAX_REC  = 5;                            // 한 번에 보낼 최대 기록 수 (요청 8KB 제한 대비)
+let SSL_CA   = null;                         // null=기본 인증서 묶음(ca.pem), "user_ca.pem"=직접 올린 인증서, "*"=검증 끔(비권장)
 // =================================
 
 let KST = 9 * 3600;
@@ -113,14 +114,15 @@ function sendToFirebase(upd, last, n) {
     url: url,
     headers: { "X-HTTP-Method-Override": "PATCH" },
     body: body,
+    ssl_ca: SSL_CA,
     timeout: 15
   }, function (r, ec, em2) {
-    if (ec === 0 && r && (r.code === 200 || r.code === 204)) {
+    if (ec === 0 && r && r.code >= 200 && r.code < 300) {
       lastTs = last;
       saveLast();
-      print("OK", n, "records, last", kstDate(last), kstHM(last), body.length, "bytes");
+      print("OK " + n + " records, last " + kstDate(last) + " " + kstHM(last) + " " + body.length + " bytes");
     } else {
-      print("FAIL", ec, em2, r ? r.code : "", r ? r.body : "");
+      print("FAIL " + ec + " " + em2 + " " + (r ? r.code : "") + " " + (r && r.body ? r.body : ""));
     }
     busy = false;
   });
@@ -142,7 +144,7 @@ function tick() {
   busy = true;
   Shelly.call("EMData.GetData", { id: 0, ts: from, end_ts: to, add_keys: true }, function (res, ec, em2) {
     if (ec !== 0 || !res || !res.data) {
-      print("GetData FAIL", ec, em2);
+      print("GetData FAIL " + ec + " " + em2);
       busy = false;
       return;
     }

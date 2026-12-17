@@ -41,7 +41,7 @@ const Shelly = {
       const total = ("POST " + p.url + " HTTP/1.1\r\n").length + hdr.length + 120 + p.body.length;
       maxReq = Math.max(maxReq, total);
       if (total > 8192) throw new Error("8KB 초과: " + total);
-      if (p.method !== "POST" || p.headers["X-HTTP-Method-Override"] !== "PATCH") throw new Error("method");
+      if (!("ssl_ca" in p)) throw new Error("ssl_ca 없음"); if (p.method !== "POST" || p.headers["X-HTTP-Method-Override"] !== "PATCH") throw new Error("method");
       if (!p.url.endsWith("/fems/TESTSECRET/m01.json?print=silent")) throw new Error("url " + p.url);
       if (failNext > 0) { failNext--; return setImmediate(() => cb(null, -1, "network down")); }
       const body = JSON.parse(p.body);

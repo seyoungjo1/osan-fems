@@ -96,11 +96,17 @@ Shelly 스크립트 제약 때문에 `const`, 화살표 함수, 함수 끌어올
 - 1회 요청 크기 약 1.2KB (Shelly 요청 한도 8,192바이트)
 - 응답 형식은 Shelly 공식 문서의 `EMData.GetData` 예시(키 51개, `data[].ts/period/values`)를 기준으로 흉내 냄
 
+**공식 예제 대조 (2026-12-17)** — ALLTERCO/shelly-script-examples와 비교
+- HTTP.Request 형식, Script.storage 사용, `sys.unixtime` 사용이 공식 예제와 같음
+- 응답 성공 판정을 공식 예제처럼 200~299로 넓힘, `print`를 문자열 하나로 합쳐 출력
+- `SSL_CA` 설정 추가 (아래 미검증 5)
+
 **미검증 — 실기기에서 반드시 확인**
 1. **Firebase가 `X-HTTP-Method-Override: PATCH`를 받는지.** 공식 문서에는 POST로 다른 메서드를 대신 보낼 수 있다고 되어 있지만 예시는 DELETE뿐임. 안 되면 Shelly 콘솔에 `FAIL`과 응답 코드가 찍힘 → 대안: 기록마다 PUT으로 개별 전송
 2. **1분 기록의 `a_total_act_energy`가 그 1분 사용량인지, 누적값인지.** 공식 문서에 명시가 없음. 첫 전송 뒤 `latest.e_total`의 증가분과 `log`의 `e` 합계를 비교해서 확인
 3. Shelly 본체가 1분 기록을 며칠 보관하는지 (공식 문서에 없음). 통신 장애가 이보다 길면 그 구간은 메울 수 없음
 4. Shelly가 연결할 회사 Wi-Fi가 2.4GHz인지, 외부 인터넷(Google 주소)으로 나가는지
+5. **Shelly 기본 인증서 묶음(ca.pem)이 Firebase(Google Trust Services) 인증서를 믿는지.** 목록이 공식 문서에 없음. 인증서 오류로 실패하면 GTS Root R1을 Settings → TLS Configuration의 CA 묶음에 올리고 `SSL_CA = "user_ca.pem"`. 임시로 `"*"`(검증 끔)도 가능하나 비권장
 
 ## 7. 남은 작업
 
