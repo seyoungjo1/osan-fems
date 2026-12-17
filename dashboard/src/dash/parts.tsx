@@ -77,10 +77,10 @@ export function EnergyTiles({ d, cols = 2 }: { d: Dash; cols?: 2 | 3 }) {
       {missNote && <p className="text-xs font-medium text-text-warning">⚠ {missNote}</p>}
       <div className={cn("grid gap-2", cols === 3 ? "grid-cols-3" : "grid-cols-2")}>
         <Stat accent="blue" icon={<Sun />} label="금일" value={fmt(d.t?.kwh, 1)} unit="kWh" sub={<>어제 이 시각 대비 {deltaText(d.tSame, d.ySame) ?? "–"}</>} warn={d.notOnline.length ? `미수신 ${d.notOnline.length}대 있음` : undefined} />
-        <Stat accent="violet" icon={<History />} label="전일" value={fmt(d.y?.kwh, 1)} unit="kWh" sub={d.y ? `최대 ${fmt(d.y.pk, 1)} kW` : undefined} />
-        <Stat accent="teal" icon={<CalendarDays />} label="당월 누적" value={fmt(d.month, 0)} unit="kWh" sub={<>전월 같은 기간 {deltaText(d.month, d.prevMonthSame) ?? "–"}</>} />
-        <Stat accent="indigo" icon={<CalendarMinus />} label="전월" value={fmt(d.prevMonth, 0)} unit="kWh" />
-        <Stat accent="fuchsia" icon={<CalendarRange />} label="금년 누적" value={fmt(d.year, 0)} unit="kWh" sub="기록 시작 이후" />
+        <Stat accent="violet" icon={<History />} label="전일" value={fmt(d.y?.kwh, 1)} unit="kWh" sub={d.y ? `최대 ${fmt(d.y.pk, 1)} kW` : "기록 없음"} />
+        <Stat accent="teal" icon={<CalendarDays />} label="당월 누적" value={fmt(d.month, (d.month ?? 0) < 1000 ? 1 : 0)} unit="kWh" sub={<>전월 같은 기간 {deltaText(d.month, d.prevMonthSame) ?? "–"}</>} />
+        <Stat accent="indigo" icon={<CalendarMinus />} label="전월" value={fmt(d.prevMonth, (d.prevMonth ?? 0) < 1000 ? 1 : 0)} unit="kWh" sub={d.prevMonth === null ? "기록 없음" : undefined} />
+        <Stat accent="fuchsia" icon={<CalendarRange />} label="금년 누적" value={fmt(d.year, (d.year ?? 0) < 1000 ? 1 : 0)} unit="kWh" sub="기록 시작 이후" />
         <Stat accent="cyan" icon={<Percent />} label="오늘 부하율" value={pct(d.t ? loadFactor(d.t) : null, 0)} sub="평균 수요 ÷ 최대 수요" />
       </div>
     </div>

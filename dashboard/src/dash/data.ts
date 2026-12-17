@@ -1,7 +1,7 @@
 // 시안 A·B·C 공용 데이터: 선택한 계량기들(ids)의 오늘·어제·지난주·이번 달·올해 사용량, 계량기별 현재 상태
 import { useAsync, useFems } from "../state";
 import { loadOverview } from "../overview-data";
-import { hourlyOf, mergeSummaries } from "../lib/energy";
+import { coverage, hourlyOf, mergeSummaries } from "../lib/energy";
 import { kwhUntil } from "../lib/analysis";
 import { addDays, addMonths, nowMinuteKst } from "../lib/kst";
 import type { DaySummary, Meter } from "../lib/types";
@@ -23,9 +23,10 @@ export interface Dash {
   t?: DaySummary; y?: DaySummary; w?: DaySummary; // 오늘·어제·지난주 같은 요일 (선택 계량기 합계)
   tSame: number | null; ySame: number | null; // 지금 시각(끝난 15분)까지 사용량
   hourly: { t: (number | null)[]; y: (number | null)[]; w: (number | null)[]; miss: number[] };
+  missSlots: number[]; // 오늘 15분 구간별 기록 없는 계량기 수 (첫 기록 전·아직 안 끝난 구간은 0)
   noToday: string[]; // 오늘 기록이 하나도 없는 계량기
   notOnline: string[]; // 지금 정상 수신이 아닌 계량기
-  month: number; prevMonth: number; year: number; prevMonthSame: number | null;
+  month: number | null; prevMonth: number | null; year: number | null; prevMonthSame: number | null; // null = 그 기간 기록 없음
   monthPk: { kw: number; date: string; i: number } | null;
   months: { ym: string; kwh: number | null }[]; // 최근 12개월
   byDate: Record<string, DaySummary>;
@@ -66,7 +67,9 @@ export function useDash(ids: string[]) {
       const vals = await Promise.all(ids.map(async (id, k) => (firsts[k] && x >= firsts[k]!.slice(0, 7) ? store.monthKwh(id, x) : null)));
       return vals.every((v) => v === null) ? null : vals.reduce<number>((a, b) => a + (b ?? 0), 0);
     }));
-    const kwhOf = (x: string) => mk[list.indexOf(x)] ?? 0;
+    const kwhOf = (x: string) => mk[list.indexOf(x)] ?? null;
+    const yearList = list.filter((x) => x.startsWith(ym.slice(0, 4))).map(kwhOf);
+    const year = yearList.every((v) => v === null) ? null : yearList.reduce<number>((a, v) => a + (v ?? 0), 0);
     const prev = addMonths(ym, -1);
     // 전월 같은 기간 (1일 ~ 오늘 날짜): 일별 요약이 남아 있는 범위에서만
     let prevMonthSame: number | null = null;
@@ -75,21 +78,27 @@ export function useDash(ids: string[]) {
     for (let k = 1; k <= day; k++) pd.push(`${prev}-${String(k).padStart(2, "0")}`);
     if (pd.every((d) => d >= addDays(today, -35))) prevMonthSame = pd.reduce((a, d) => a + (byDate[d]?.kwh ?? 0), 0);
 
-    // 끝난 지 10분 지난 15분 구간만 미수신으로 셈 (Shelly는 5분마다 묶어 보내서 막 끝난 구간은 아직 안 왔을 수 있음)
+    // 오늘 15분 구간별 미수신 계량기 수: 끝난 지 10분 지난 구간만 (Shelly는 5분마다 묶어 보냄),
+    // 계량기의 첫 기록보다 앞선 구간은 세지 않음 (설치 전은 "미수신"이 아님)
     const doneSlots = Math.max(0, Math.floor((nowMin - 10) / 15));
-    const missHour = Array.from({ length: 24 }, (_, h) => {
-      let k = 0;
-      for (let i = h * 4; i < h * 4 + 4 && i < doneSlots; i++) k = Math.max(k, t?.miss?.[i] ?? 0);
-      return k;
+    const missSlots = new Array(96).fill(0);
+    ids.forEach((id, k) => {
+      const fd = firsts[k];
+      if (!fd || fd > today) return;
+      const s = hist[id]?.[today];
+      const c = s ? coverage(s) : null;
+      const start = fd < today ? 0 : Math.max(0, c ? c.findIndex((x) => x > 0) : 96);
+      for (let i = start; i < doneSlots; i++) if (!c || c[i] === 0) missSlots[i]++;
     });
+    const missHour = Array.from({ length: 24 }, (_, h) => Math.max(...missSlots.slice(h * 4, h * 4 + 4)));
     return {
       today, rows, online: sel.filter((m) => m.status === "online").length,
       curKw: rows.reduce((a, r) => a + (r.kw ?? 0), 0),
       t, y, w, tSame: kwhUntil(t, nowMin), ySame: kwhUntil(y, nowMin),
-      hourly: { t: t ? hourlyOf(t) : [], y: y ? hourlyOf(y) : [], w: w ? hourlyOf(w) : [], miss: missHour },
+      hourly: { t: t ? hourlyOf(t) : [], y: y ? hourlyOf(y) : [], w: w ? hourlyOf(w) : [], miss: missHour }, missSlots,
       noToday: sel.filter((m) => !hist[m.id]?.[today]).map((m) => m.name),
       notOnline: sel.filter((m) => m.status !== "online").map((m) => m.name),
-      month: kwhOf(ym), prevMonth: kwhOf(prev), year: list.filter((x) => x.startsWith(ym.slice(0, 4))).reduce((a, x) => a + kwhOf(x), 0), prevMonthSame,
+      month: kwhOf(ym), prevMonth: kwhOf(prev), year, prevMonthSame,
       monthPk, months: list.slice(-12).map((x) => ({ ym: x, kwh: mk[list.indexOf(x)] })), byDate,
       alerts: ov.alerts.filter((a) => !a.meterId || ids.includes(a.meterId)),
     };

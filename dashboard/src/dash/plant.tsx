@@ -101,9 +101,8 @@ export function DemandCompare({ d, height }: { d: Dash; height: number | string 
     const t = d.t ? demandOf(d.t, false).map((x, i) => (i < cur ? x : null)) : [];
     const y = d.y ? demandOf(d.y, false) : [];
     const areas: unknown[] = [];
-    const miss = d.t?.miss ?? [];
-    const done = Math.max(0, Math.floor((nowMinuteKst() - 10) / 15)); // 막 끝난 구간은 아직 안 왔을 수 있음
-    for (let i = 0; i < done; i++) if (miss[i] > 0) { let j = i; while (j + 1 < done && miss[j + 1] > 0) j++; areas.push([{ xAxis: i, name: `${miss[i]}대 미수신` }, { xAxis: j }]); i = j; }
+    const miss = d.missSlots;
+    for (let i = 0; i < 96; i++) if (miss[i] > 0) { let j = i; while (j + 1 < 96 && miss[j + 1] > 0) j++; areas.push([{ xAxis: i, name: `${Math.max(...miss.slice(i, j + 1))}대 미수신` }, { xAxis: j }]); i = j; }
     return {
       ...base,
       grid: { left: 8, right: 12, top: 30, bottom: 6, containLabel: true },
