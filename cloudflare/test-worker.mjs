@@ -65,9 +65,12 @@ let worker, ENV, FB, mock, tmpFile;
 const realFetch = globalThis.fetch;
 /** Worker 가 Firebase 로 보낸 요청 (주소·방법) */
 let upstream = [];
+/** 다음 Firebase 응답 하나를 가짜로 (오류 본문이 새지 않는지 시험) */
+let fakeNext = null;
 globalThis.fetch = (input, init) => {
   const u = typeof input === "string" ? input : input.url;
   upstream.push({ url: u, method: (init && init.method) || (typeof input === "string" ? "GET" : input.method) });
+  if (fakeNext && u.includes("/fems/")) { const f = fakeNext; fakeNext = null; return Promise.resolve(f()); }
   return realFetch(input, init);
 };
 
@@ -449,6 +452,23 @@ async function run() {
   await rawDel("_users/tmpuser");
   r = await tmpU.put("/api/prefs", { v: 1, theme: "dark" });
   check("밖에서 지운 사용자의 설정 저장 → 401, 빈 기록 안 만듦", r.status === 401 && (await raw("_users/tmpuser")) === null, show(r));
+
+  // --- Firebase 오류 본문·엉뚱한 쿼리 값 (실제 Firebase 는 색인 없는 orderBy 오류에 비밀 문자열이 든 경로를 넣어 돌려줌) ---
+  upstream = [];
+  r = await admin.get(`/fems/_/_daily.json?orderBy=%22x%22`);
+  check("쿼리 값 검사: orderBy=\"x\" → 400, Firebase 로 안 보냄", r.status === 400 && !upstream.some((u) => u.url.includes("/fems/")), show(r));
+  for (const qs of ["shallow=false", "startAt=%22a%2Fb%22", "limitToLast=99999", "print=x", "equalTo=1"]) {
+    r = await admin.get(`/fems/_/${METER}/log.json?${qs}`);
+    check(`쿼리 값 검사: ${qs} → 400`, r.status === 400, show(r));
+  }
+  fakeNext = () => new Response(JSON.stringify({ error: `Index not defined, add ".indexOn": "x", for path "/fems/${SECRET}/_daily", to the rules` }), { status: 400 });
+  r = await admin.get(`/fems/_/_daily.json?orderBy=%22%24key%22`);
+  check("Firebase 오류 본문(비밀 경로 포함)은 넘기지 않음", r.status === 400 && !r.text.includes(SECRET) && !r.text.includes("indexOn"), show(r));
+  fakeNext = () => new Response(`{"error":"/fems/${SECRET} boom"}`, { status: 500 });
+  r = await admin.get(`/fems/_/${METER}/latest.json`);
+  check("Firebase 500 → 502, 본문 안 넘김", r.status === 502 && !r.text.includes(SECRET), show(r));
+  r = await admin.get(`/fems/_/_users.json/admin.json`);
+  check("점(.)이 든 경로 칸 → 400", r.status === 400, show(r));
 
   // --- 로그아웃 ---
   r = await kim.post("/api/logout", {});

@@ -31,8 +31,20 @@ const PW_MAX = 200;
 const NAME_MAX = 40;
 
 // Firebase 경로 한 칸에 쓸 수 있는 글자, 전달할 쿼리
-const SEG_RE = /^[A-Za-z0-9_:.-]+$/;
-const QUERY_KEYS = ["shallow", "orderBy", "startAt", "endAt", "equalTo", "limitToFirst", "limitToLast", "print"];
+const SEG_RE = /^[A-Za-z0-9_:-]+$/; // Firebase 키에는 . 을 쓸 수 없으므로 . 은 받지 않음
+// 쿼리는 이름과 값 모두 대시보드가 쓰는 모양만 받음.
+// (Firebase 는 색인 없는 orderBy 오류 문장에 비밀 문자열이 든 전체 경로를 넣어 돌려주므로, 엉뚱한 값은 보내지 않고 오류 본문도 넘기지 않음)
+const QUERY_RULES = {
+  shallow: /^true$/,
+  orderBy: /^"\$key"$/,
+  startAt: /^"[A-Za-z0-9_:-]{0,40}"$/,
+  endAt: /^"[A-Za-z0-9_:-]{0,40}"$/,
+  equalTo: /^"[A-Za-z0-9_:-]{0,40}"$/,
+  limitToFirst: /^\d{1,4}$/,
+  limitToLast: /^\d{1,4}$/,
+  print: /^(silent|pretty)$/,
+};
+const QUERY_KEYS = Object.keys(QUERY_RULES);
 
 const MSG = {
   login: "로그인이 필요합니다",
@@ -44,6 +56,7 @@ const MSG = {
   body: "요청 내용이 맞지 않습니다",
   big: "보낸 내용이 너무 큽니다",
   path: "주소에 쓸 수 없는 글자가 있습니다",
+  query: "주소의 조건(쿼리)이 맞지 않습니다",
   users: "사용자 정보는 이 경로로 읽거나 쓸 수 없습니다",
   root: "전체 목록은 키만(shallow=true) 볼 수 있습니다",
   meters: "설비 매핑은 관리자만 바꿀 수 있습니다",
@@ -434,7 +447,7 @@ async function deleteUser(req, env, id) {
 
 // ---------------- Firebase 전달 (/fems/_/...) ----------------
 
-const badSeg = (g) => !SEG_RE.test(g) || g.startsWith(".");
+const badSeg = (g) => !SEG_RE.test(g);
 
 function canWrite(segs, role) {
   const [a, b] = segs;
@@ -462,7 +475,9 @@ async function proxy(req, env, url) {
   const q = [];
   for (const k of QUERY_KEYS) {
     const v = url.searchParams.get(k);
-    if (v !== null) q.push(k + "=" + encodeURIComponent(v));
+    if (v === null) continue;
+    if (!QUERY_RULES[k].test(v)) throw new HttpError(400, MSG.query);
+    q.push(k + "=" + encodeURIComponent(v));
   }
 
   const method = req.method === "POST" ? (req.headers.get("X-HTTP-Method-Override") || "POST").trim().toUpperCase() : req.method;
@@ -502,6 +517,11 @@ async function proxy(req, env, url) {
     // Firebase 가 비밀 문자열을 거절함 → 브라우저가 "로그인 풀림"으로 오해하지 않도록 502
     await r.body?.cancel();
     throw new HttpError(502, "저장소(Firebase)가 요청을 거절했습니다 (Worker 비밀값 FEMS_SECRET 확인)");
+  }
+  if (!r.ok) {
+    // Firebase 오류 본문은 넘기지 않음 (오류 문장에 비밀 문자열이 든 경로가 들어 있을 수 있음)
+    await r.body?.cancel();
+    throw new HttpError(r.status >= 500 ? 502 : r.status, `저장소(Firebase)가 요청을 처리하지 못했습니다 (HTTP ${r.status})`);
   }
   return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: JSON_HDR });
 }
