@@ -42,6 +42,21 @@
   --text-critical: #f07071;
 }
 
+/* 시안 A·B·C: 남색 대시보드 (국내 FEMS 종합 화면에서 흔한 어두운 남색 바탕) */
+.navy {
+  --background: #0a1222;
+  --foreground: #e7edf8;
+  --card: #111c31;
+  --muted: #19263f;
+  --muted-foreground: #8d9bb5;
+  --border: #22324f;
+  --ring: #3b8eea;
+  --primary: #3b8eea;
+  --accent: #15294a;
+  --chart-grid: #1c2a44;
+  --chart-axis: #7d8aa3;
+}
+
 @theme inline {
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
   --color-background: var(--background);

@@ -6,8 +6,8 @@ import { meterColor } from "./lib/palette";
 import { todayKst } from "./lib/kst";
 import { idsOf, isGroupSel, labelOf } from "./lib/groups";
 
-export type Page = "overview" | "load" | "peak" | "compare" | "quality" | "baseload" | "alerts" | "meters" | "data";
-export const PAGES: Page[] = ["overview", "load", "peak", "compare", "quality", "baseload", "alerts", "meters", "data"];
+export type Page = "overview" | "a" | "c" | "usage" | "load" | "peak" | "compare" | "quality" | "baseload" | "alerts" | "meters" | "data";
+export const PAGES: Page[] = ["overview", "a", "c", "usage", "load", "peak", "compare", "quality", "baseload", "alerts", "meters", "data"];
 
 interface Ctx {
   cfg: AppConfig;
@@ -43,8 +43,9 @@ export function useFems() {
 const REFRESH_MS = 60_000;
 
 function readHash(): Page {
-  const h = location.hash.replace(/^#\/?/, "").split("?")[0] as Page;
-  return PAGES.includes(h) ? h : "overview";
+  const h = location.hash.replace(/^#\/?/, "").split("?")[0];
+  if (h === "b") return "usage"; // 시안 B 주소
+  return PAGES.includes(h as Page) ? (h as Page) : "overview";
 }
 
 export function FemsProvider({ cfg, store, children }: { cfg: AppConfig; store: FemsStore; children: ReactNode }) {

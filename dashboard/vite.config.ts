@@ -7,6 +7,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 // --mode single -> JS·CSS를 모두 넣은 HTML 한 파일(dist-html/index.html). npm run html 참고
 export default defineConfig(({ mode }) => ({
   base: "./",
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   plugins: mode === "single" ? [react(), tailwindcss(), viteSingleFile()] : [react(), tailwindcss()],
   server: { port: 5173 },
   publicDir: mode === "single" ? false : "public",

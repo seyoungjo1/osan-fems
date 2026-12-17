@@ -3,16 +3,16 @@ import { useEffect, useRef } from "react";
 import * as echarts from "echarts/core";
 import { BarChart, GaugeChart, HeatmapChart, LineChart } from "echarts/charts";
 import {
-  DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent,
+  DataZoomComponent, GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsCoreOption } from "echarts/core";
 
-echarts.use([BarChart, LineChart, HeatmapChart, GaugeChart, GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, MarkAreaComponent, MarkPointComponent, VisualMapComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, HeatmapChart, GaugeChart, GridComponent, LegendComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, MarkAreaComponent, MarkPointComponent, VisualMapComponent, CanvasRenderer]);
 
 export type Option = EChartsCoreOption;
 
-export function EChart({ option, height = 300, className, onClick }: { option: Option; height?: number; className?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; data: unknown }) => void }) {
+export function EChart({ option, height = 300, className, onClick }: { option: Option; height?: number | string; className?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; data: unknown }) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
 

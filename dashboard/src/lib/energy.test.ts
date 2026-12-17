@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
 import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
 import type { DayLog, LogRec } from "./types";
-import { detectOffset, deviceDates, nextEntry, offsetAt, remap } from "./clock";
+import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, remap } from "./clock";
 
 // Shelly 스크립트의 날짜 함수와 결과가 같은지 확인
 const ctx: Record<string, unknown> = {
@@ -214,3 +214,18 @@ describe("기기 시간대 직접 지정 (가짜 시각)", () => {
     expect(Object.keys(out)).toEqual(["1530"]);
   });
 });
+
+describe("직접 고른 시간대 뒤에 기기 시계가 한국시간으로 바뀐 경우", () => {
+  it("새 기록부터 보정 0, 옛 기록은 그대로 +9시간", () => {
+    const hist: ClockHist = [[0, "Europe/London"]];
+    const oldRaw = Date.UTC(2026, 11, 16, 21, 30) / 1000; // 기기 시계가 9시간 늦던 때 (실제 12/17 15:30 KST)
+    const newRaw = Date.UTC(2026, 11, 17, 7, 39) / 1000; // 시계가 맞은 뒤 (실제 12/17 16:39 KST)
+    const add = nextEntry(hist, newRaw, 0)!;
+    expect(add[1]).toBe(0);
+    const next: ClockHist = [...hist, add];
+    expect(offsetAt(next, oldRaw)).toBe(9 * 3600);
+    expect(offsetAt(next, newRaw)).toBe(0);
+    expect(offsetAt(next, Date.UTC(2026, 11, 17, 6, 1) / 1000)).toBe(0); // 15:01 KST 새 기록
+  });
+});
+

@@ -133,7 +133,8 @@ export class FemsStore {
     if (!raw?.ts) return raw;
     this.rawLatest.set(id, raw);
     this.rawTs.set(id, raw.ts);
-    const det = tzAt(this.clock.get(id), raw.ts) ? null : detectOffset(raw); // 시간대를 직접 골랐으면 자동 감지 안 함
+    // 시간대를 직접 골랐어도 계속 감지: 기기 시계·시간대가 나중에 바뀌면(예: 영국 → 한국) 2시간 뒤 자동 보정, 그 전엔 화면에 경고
+    const det = detectOffset(raw);
     const cur = offsetAt(this.clock.get(id), raw.ts);
     const obs = this.clockObs.get(id);
     if (det !== null && det === cur && obs) {

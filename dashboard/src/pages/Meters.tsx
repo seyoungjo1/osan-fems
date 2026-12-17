@@ -130,8 +130,12 @@ function ClockCell({ id }: { id: string }) {
       </div>
       <div className="flex items-center gap-1.5">
         {st.off ? <Badge tone="warning">{st.off > 0 ? "+" : ""}{st.off / 3600}시간 보정 중</Badge>
-          : st.pending ? <Badge tone="warning">{Math.abs(st.pending.off / 3600)}시간 차이 · {Math.round((st.pending.last - st.pending.since) / 60000)}분째</Badge>
-          : <Badge tone="good">정상</Badge>}
+          : !st.pending ? <Badge tone="good">정상</Badge> : null}
+        {st.pending && (
+          <Badge tone="critical">
+            시계 바뀜: 지금 수신은 {st.pending.off ? `${st.pending.off > 0 ? "+" : ""}${st.pending.off / 3600}시간` : "보정 없이"} 맞음 · {Math.round((st.pending.last - st.pending.since) / 60000)}분째 (2시간 이어지면 자동 보정)
+          </Badge>
+        )}
         <Button size="sm" disabled={busy} onClick={() => run(() => store.correctClock(id), "보정했습니다")}>한국시간으로 보정</Button>
         {st.off ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => store.resetClock(id), "보정을 해제했습니다")}>해제</Button> : null}
       </div>
