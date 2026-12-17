@@ -31,7 +31,7 @@ const WIDE: Page[] = ["overview", "a", "c", "usage"]; // 화면 가득 쓰는 �
 /** 대상(전체·묶음·계량기)을 고르는 화면 */
 const usesSel = (p: Page) => !["data", "alerts", "compare", "meters", "settings"].includes(p);
 
-/** 지금 화면을 즐겨찾기 형식으로 (대상·사용량 보기 화면 포함) */
+/** 지금 화면을 즐겨찾기 형식으로 (대상·종합 대시보드 칸 배치 포함) */
 function useCurrentFav() {
   const { page, sel, prefs, meters, nameOf } = useFems();
   const item = ALL.find((n) => n.page === page) ?? ALL[0];

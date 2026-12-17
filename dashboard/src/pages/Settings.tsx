@@ -1,4 +1,4 @@
-// 사용자·화면 설정: 내 계정(비밀번호), 화면(테마·시작 화면·메뉴), 즐겨찾기 정리, 사용량 보기 화면 정리, 사용자 관리(관리자)
+// 사용자·화면 설정: 내 계정(비밀번호), 화면(테마·시작 화면·메뉴), 즐겨찾기 정리, 종합 대시보드 화면 정리, 사용자 관리(관리자)
 // 화면 설정은 사용자마다 따로 저장 (setPrefs → 잠시 뒤 자동 저장)
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import {
@@ -187,7 +187,7 @@ function AccountPanel() {
 
 function ScreenPanel() {
   const { theme, setTheme, prefs, setPrefs } = useFems();
-  const home = prefs.home && ALL.some((n) => n.page === prefs.home) ? prefs.home : "overview";
+  const home = prefs.home && ALL.some((n) => n.page === prefs.home) ? prefs.home : "a"; // 안 골랐으면 종합 대시보드
   const homeOpts = NAV.flatMap((g) => g.items.map((n) => ({ value: n.page as string, label: n.label, group: g.group })));
   const row = "flex items-center justify-between gap-4 border-b py-3 first:pt-0 last:border-0 last:pb-0";
   return (
@@ -220,7 +220,7 @@ function ScreenPanel() {
 function FavPanel() {
   const { prefs, setPrefs, go, nameOf, meters } = useFems();
   const favs = prefs.favs ?? [];
-  const boards = boardsOf(prefs, meters.length); // 사용량 보기와 같은 목록 (안 바꿨으면 "기본 화면")
+  const boards = boardsOf(prefs, meters.length); // 종합 대시보드와 같은 목록 (안 바꿨으면 "기본 화면")
   const upd = (fn: (f: Fav[]) => Fav[]) => setPrefs((p) => ({ ...p, favs: fn(p.favs ?? []) }));
   const move = (i: number, d: -1 | 1) => upd((f) => {
     const j = i + d;
@@ -285,11 +285,11 @@ function FavPanel() {
   );
 }
 
-/* ───────── d) 사용량 보기 화면 ───────── */
+/* ───────── d) 종합 대시보드 화면 ───────── */
 
 function BoardPanel() {
   const { prefs, setPrefs, go, meters } = useFems();
-  const boards = (prefs.boards ?? []).filter((b) => b.tiles.length); // 칸이 없는 화면은 사용량 보기에도 안 나옴
+  const boards = (prefs.boards ?? []).filter((b) => b.tiles.length); // 칸이 없는 화면은 종합 대시보드에도 안 나옴
   const cur = currentBoard(prefs, meters.length).id;
   const [confirm, setConfirm] = useState<string | null>(null);
   const rename = (id: string, name: string) => setPrefs((p) => ({ ...p, boards: (p.boards ?? []).map((b) => (b.id === id ? { ...b, name } : b)) }));
@@ -308,7 +308,7 @@ function BoardPanel() {
   };
 
   return (
-    <Panel title={<>사용량 보기 화면 <span className="text-xs font-normal text-muted-foreground">{boards.length ? `${boards.length}개` : ""}</span></>}
+    <Panel title={<>종합 대시보드 화면 <span className="text-xs font-normal text-muted-foreground">{boards.length ? `${boards.length}개` : ""}</span></>}
       icon={<LayoutGrid />} accent="sky" bodyClass="max-h-[340px] overflow-y-auto p-0">
       {boards.length === 0 ? (
         <div className="p-4">
@@ -348,7 +348,7 @@ function BoardPanel() {
           })}
         </ul>
       )}
-      <div className="border-t px-4 py-2.5"><Note>칸 배치·크기는 사용량 보기 화면에서 끌어서 바꿉니다.</Note></div>
+      <div className="border-t px-4 py-2.5"><Note>칸 배치·크기는 종합 대시보드 화면에서 끌어서 바꿉니다.</Note></div>
     </Panel>
   );
 }

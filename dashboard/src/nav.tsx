@@ -1,7 +1,7 @@
 // 메뉴 구성 (사이드바·즐겨찾기·내 설정의 시작 화면 목록이 함께 씀)
 import type { ReactNode } from "react";
 import {
-  Activity, BarChart3, Bell, Cable, Database, Gauge, LayoutDashboard, LayoutGrid, MoonStar, Network, Table2, UserCog, Waves,
+  Activity, BarChart3, Bell, Cable, ChartArea, Database, Gauge, LayoutDashboard, MoonStar, Network, Table2, UserCog, Waves,
 } from "lucide-react";
 import type { Page } from "./state";
 
@@ -9,8 +9,8 @@ export interface NavItem { page: Page; label: string; icon: ReactNode; desc: str
 export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "모니터링", items: [
-      { page: "overview", label: "종합 대시보드", icon: <LayoutDashboard />, color: "#38bdf8", desc: "지금 전력·계통 현황·사용량·최대수요를 한 화면에 (기본 첫 화면)" },
-      { page: "a", label: "사용량 보기", icon: <LayoutGrid />, color: "#3b8eea", desc: "가운데 칸을 사용자별로 골라 배치: 전체·대/중/소분류·설비 사용량 (끌어서 옮기기·크기 조절)" },
+      { page: "a", label: "종합 대시보드", icon: <LayoutDashboard />, color: "#38bdf8", desc: "기본 첫 화면. 양옆은 에너지 현황·최대수요·검침·계측·알림, 가운데 칸은 사용자별로 골라 배치 (끌어서 옮기기·크기 조절)" },
+      { page: "overview", label: "사용량 보기", icon: <ChartArea />, color: "#3b8eea", desc: "지금 전력·계통 현황·사용량·최대수요를 한 화면에" },
       { page: "c", label: "설비 구성 현황", icon: <Network />, color: "#818cf8", desc: "계통도(공장 › 대분류 › 중·소분류 › 계량기) 위에 계량기별 지금 전력" },
       { page: "usage", label: "사용량 조회", icon: <Table2 />, color: "#2dd4bf", desc: "단위·기간별 사용량 그래프와 대분류›중분류›소분류 표, CSV 저장" },
     ],

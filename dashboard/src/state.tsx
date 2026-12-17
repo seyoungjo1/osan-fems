@@ -57,7 +57,7 @@ function readHash(home?: string): Page {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0];
   if (h === "b") return "usage"; // 시안 B 주소
   if (PAGES.includes(h as Page)) return h as Page;
-  return home && PAGES.includes(home as Page) ? (home as Page) : "overview";
+  return home && PAGES.includes(home as Page) ? (home as Page) : "a"; // 기본 첫 화면 = 종합 대시보드
 }
 
 /** 테마: html 에 dark(+navy) 또는 light 를 붙임. 로그인 전 화면도 같은 테마가 보이게 localStorage 에도 둠 */

@@ -1,4 +1,4 @@
-// 사용량 보기 가운데 모듈 칸: 종류·그래프 형식·대상·기본 배치
+// 종합 대시보드 가운데 모듈 칸: 종류·그래프 형식·대상·기본 배치
 // 격자 12열 × 12행. 기본 = 전체(2×2 사분면 중 왼쪽 위 한 칸) + 나머지 세 사분면을 위아래로 나눈 6칸
 import type { Board, ChartType, Prefs, Tile, TileKind } from "../../lib/prefs";
 import type { Meter } from "../../lib/types";
