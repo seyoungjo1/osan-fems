@@ -105,14 +105,16 @@ describe("하루 요약", () => {
     const b = summarize(toSeries(DATE, dayLog((m) => (m < 720 ? 30000 : null))), true);
     const t = mergeSummaries([a, b])!;
     expect(t.kwh).toBeCloseTo(1440 + 360, 2);
-    expect(t.m.slice(0, 48)).toBe("f".repeat(48));
-    expect(t.m.slice(48)).toBe("0".repeat(48));
+    expect(t.m).toBe("f".repeat(96)); // 한 계량기가 끊겨도 나머지 계량기 값은 보여 줌
+    expect(t.miss!.slice(0, 48)).toEqual(new Array(48).fill(0));
+    expect(t.miss!.slice(48)).toEqual(new Array(48).fill(1)); // 오후는 b 없이 a만의 합
+    expect(t.d[60]).toBeCloseTo(a.d[60], 6);
     expect(t.pk).toBeCloseTo(90, 3);
   });
 });
 
 // 실기기(2026-12-17) 기록에서 본 특성을 흉내 낸 가짜 데이터 — 실제 측정값은 공개 저장소에 넣지 않음
-// 특성: e는 분마다 오르내림(1분 사용량), q=0, 사용량으로 구한 전력이 평균전압×평균전류보다 큰 분이 많음
+// 특성: e는 분마다 오르내림(1분 사용량), q=0
 describe("실기기 특성 재현 (가짜 데이터)", () => {
   const log: DayLog = {};
   for (let k = 0; k < 10; k++) {

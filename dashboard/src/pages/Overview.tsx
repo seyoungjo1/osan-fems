@@ -39,7 +39,7 @@ export default function Overview() {
       if (!mPk || s.pk > mPk.kw) mPk = { kw: s.pk, date: d, i: s.pki! };
     }
     const curKw = meters.filter((m) => ids.includes(m.id))
-      .filter((m) => m.status === "online" || m.status === "delayed")
+      .filter((m) => m.status === "online") // 12분 넘게 안 들어온 계량기의 옛 값은 "현재"에 넣지 않음
       .reduce((a, m) => a + (m.latest?.p ?? 0) / 1000, 0);
     return { today, t, y, lastWeek, prof, ySame, tSame, mPk, byDate, curKw, forecast: forecastKwh(t, prof) };
   }, [ov.data, sel, meters, ids]);
@@ -97,7 +97,7 @@ export default function Overview() {
                         <div className="pl-4.5 text-[11px] text-muted-foreground">{m.id}{m.latest?.up ? ` · 수신 ${fmtAgo(m.latest.up)}` : ""}</div>
                       </td>
                       <td><StatusBadge status={m.status} /></td>
-                      <td className="text-right tabular-nums">{m.status === "offline" ? "–" : fmt((m.latest?.p ?? NaN) / 1000, 1)}</td>
+                      <td className="text-right tabular-nums">{m.status !== "online" ? "–" : fmt((m.latest?.p ?? NaN) / 1000, 1)}</td>
                       <td className="text-right tabular-nums">{fmt(s?.kwh, 1)}</td>
                       <td className="text-right tabular-nums">{fmt(s?.pk, 1)}<span className="ml-1 text-[11px] text-muted-foreground">{s?.pki !== undefined ? slotStart(s.pki) : ""}</span></td>
                       <td><CoverageTracker s={s} /></td>
@@ -240,7 +240,7 @@ function HierarchyCard() {
         kwh += hist[id]?.[today]?.kwh ?? 0;
         for (const [d, x] of Object.entries(hist[id] ?? {})) if (d.startsWith(month)) mkwh += x.kwh;
         const m = meters.find((x) => x.id === id);
-        if (m && (m.status === "online" || m.status === "delayed")) { kw += (m.latest?.p ?? 0) / 1000; on++; }
+        if (m && m.status === "online") { kw += (m.latest?.p ?? 0) / 1000; on++; }
       }
       const pk = mergeSummaries(ids.map((id) => hist[id]?.[today]).filter((x): x is DaySummary => !!x))?.pk;
       return { kwh, mkwh, kw, on, pk };

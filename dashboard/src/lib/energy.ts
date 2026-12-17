@@ -205,23 +205,31 @@ export function hourlyOf(s: DaySummary): (number | null)[] {
 /** 여러 계량기 요약을 합쳐 공장 전체 요약으로 (구간 기록 수는 가장 적은 값) */
 export function mergeSummaries(list: DaySummary[]): DaySummary | null {
   const d = new Array(SLOTS).fill(0);
-  // 15분 구간 합계는 "그날 기록이 있는 계량기가 모두 15분을 채운" 구간만 유효(최대수요가 덜 잡히지 않도록).
-  // 그날 기록이 하나도 없는 계량기(설치 전·철거)는 합계에서 뺌
+  // 15분 구간 합계: 그 구간에 기록이 있는 계량기만 더함. 수신이 끊긴 계량기가 있어도 나머지 값은 그대로 보여 줌.
+  // 최대수요는 "그 구간에 기록이 있는 계량기가 모두 15분을 채운" 구간에서만 계산 (빠진 분 때문에 덜 잡히지 않도록).
+  // miss[i] = 그 구간에 기록이 없는 계량기 수 (그날 기록이 있는 계량기 기준). 0이 아니면 합계가 일부 계량기만의 값.
   list = list.filter((s) => s.n > 0);
   if (!list.length) return null;
   if (list.length === 1) return list[0];
-  const cov = new Array(SLOTS).fill(15);
-  let kwh = 0, kvarh = 0, n = 1440;
+  const cov = new Array(SLOTS).fill(0);
+  const full = new Array(SLOTS).fill(true);
+  const miss = new Array(SLOTS).fill(0);
+  let kwh = 0, kvarh = 0, n = 0;
   const ph = [0, 0, 0];
   for (const s of list) {
     const c = coverage(s);
-    for (let i = 0; i < SLOTS; i++) { d[i] += s.d?.[i] ?? 0; cov[i] = Math.min(cov[i], c[i]); }
-    kwh += s.kwh; kvarh += s.kvarh; n = Math.min(n, s.n);
+    for (let i = 0; i < SLOTS; i++) {
+      if (c[i] === 0) { miss[i]++; continue; }
+      d[i] += s.d?.[i] ?? 0;
+      cov[i] = cov[i] === 0 ? c[i] : Math.min(cov[i], c[i]);
+      if (c[i] !== 15) full[i] = false;
+    }
+    kwh += s.kwh; kvarh += s.kvarh; n = Math.max(n, s.n);
     for (let p = 0; p < 3; p++) ph[p] += s.ph?.[p] ?? 0;
   }
   let pk: number | undefined, pki: number | undefined, bl: number | undefined;
   for (let i = 0; i < SLOTS; i++) {
-    if (cov[i] !== 15) continue;
+    if (cov[i] === 0 || !full[i]) continue;
     const kw = d[i] * 4;
     if (pk === undefined || kw > pk) { pk = kw; pki = i; }
     if (bl === undefined || kw < bl) bl = kw;
@@ -229,8 +237,9 @@ export function mergeSummaries(list: DaySummary[]): DaySummary | null {
   const pf = powerFactor(kwh, kvarh);
   const out: DaySummary = {
     v: SUMMARY_VERSION, n, kwh: r3(kwh), kvarh: r3(kvarh), d: d.map(r3),
-    m: cov.map((c) => c.toString(16)).join(""), ph: ph.map(r3),
+    m: cov.map((c, i) => (full[i] ? c : Math.min(c, 14)).toString(16)).join(""), ph: ph.map(r3),
     mode: list.every((s) => s.mode === "i") ? "i" : "c", fin: list.every((s) => s.fin), at: Date.now(),
+    miss,
   };
   if (pk !== undefined) { out.pk = r3(pk); out.pki = pki; out.bl = r3(bl!); }
   if (pf !== null) out.pf = Math.round(pf * 1000) / 1000;
@@ -249,13 +258,13 @@ export function kwSeries(e: Arr): Arr {
   return e.map((v) => (v === null ? null : (v * 60) / 1000));
 }
 
-/** 여러 계량기 분 배열 합 (모든 계량기 값이 있을 때만) */
+/** 여러 계량기 분 배열 합. 그 분에 값이 있는 계량기만 더함 (모두 없으면 null) */
 export function sumSeries(list: Arr[]): Arr {
   if (!list.length) return blank();
   return Array.from({ length: MINUTES }, (_, i) => {
-    let s = 0;
-    for (const a of list) { if (a[i] === null) return null; s += a[i]!; }
-    return s;
+    let s = 0, any = false;
+    for (const a of list) { if (a[i] === null) continue; s += a[i]!; any = true; }
+    return any ? s : null;
   });
 }
 

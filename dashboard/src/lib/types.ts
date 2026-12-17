@@ -77,6 +77,7 @@ export interface DaySummary {
   mode: "i" | "c"; // e 해석 방식: i=1분 사용량, c=누적값을 차분
   fin: boolean; // 확정 여부 (false면 나중에 다시 계산)
   at: number; // 계산 시각 (ms)
+  miss?: number[]; // 합계 전용: 15분 구간별로 기록이 없던 계량기 수
 }
 
 export interface AppConfig {
