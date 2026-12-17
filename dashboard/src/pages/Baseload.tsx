@@ -13,10 +13,11 @@ import type { DaySummary } from "../lib/types";
 type R = "14" | "30" | "60";
 
 export default function Baseload() {
-  const { store, meters, sel, nameOf, colorOf, dark } = useFems();
+  const { store, sel, nameOf, colorOf, dark } = useFems();
   const today = todayKst();
   const [r, setR] = useState<R>("30");
-  const ids = sel === "all" ? meters.map((m) => m.id) : [sel];
+  const { ids } = useFems();
+  const multi = ids.length > 1;
   const from = addDays(today, -Number(r)), to = addDays(today, -1); // 오늘은 하루가 덜 차서 제외
 
   const st = useAsync(async () => {
@@ -56,7 +57,7 @@ export default function Baseload() {
   const head = (
     <div className="flex flex-wrap items-center gap-3">
       <Segmented value={r} onChange={setR} options={[{ value: "14", label: "최근 14일" }, { value: "30", label: "최근 30일" }, { value: "60", label: "최근 60일" }]} />
-      <span className="text-sm text-muted-foreground">{sel === "all" ? "전체 합계" : nameOf(sel)} · {from} ~ {to}{v ? ` · 하루 기록이 거의 다 찬 ${v.list.length}일 기준` : ""}</span>
+      <span className="text-sm text-muted-foreground">{multi ? `${nameOf(sel)} 합계 (${ids.length}대)` : nameOf(sel)} · {from} ~ {to}{v ? ` · 하루 기록이 거의 다 찬 ${v.list.length}일 기준` : ""}</span>
     </div>
   );
   if (st.error) return <>{head}<ErrorBox error={st.error} /></>;

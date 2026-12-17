@@ -87,7 +87,7 @@ export default function Compare() {
             <thead><tr>
               <th>계량기</th><th className="text-right!">사용량 kWh</th><th className="text-right!">점유율</th><th className="text-right!">{r.pLabel} 대비</th>
               <th className="text-right!">최대수요 kW</th><th className="text-right!">부하율</th><th className="text-right!">기저부하 kW</th>
-              <th className="text-right!">야간 22~06시</th><th className="text-right!">주말 비율</th><th className="text-right!">역률</th><th className="text-right!">전류 불평형</th>
+              <th className="text-right!">야간 22~06시</th><th className="text-right!">주말 비율</th><th className="text-right!">전류 불평형</th>
             </tr></thead>
             <tbody>
               {sorted.map((id) => {
@@ -103,7 +103,6 @@ export default function Compare() {
                     <td className="text-right tabular-nums">{fmt(s.bl, 1)}</td>
                     <td className="text-right tabular-nums">{pct(s.night, 0)}</td>
                     <td className="text-right tabular-nums">{pct(s.weekend, 0)}</td>
-                    <td className="text-right tabular-nums">{s.pf === null ? "–" : fmt(s.pf * 100, 1) + "%"}</td>
                     <td className="text-right tabular-nums">{pct(s.ub, 1)}</td>
                   </tr>
                 );
@@ -114,7 +113,7 @@ export default function Compare() {
       </Card>
       <Note>
         부하율 = 평균 전력 ÷ 최대수요. 기저부하 = 하루 15분 수요 최솟값의 중앙값(설비가 쉬어도 꺼지지 않는 부하).
-        역률은 유효·지상 무효 전력량으로 계산합니다(Shelly 기록에 진상 무효전력량은 넣지 않음). 이전 기간 대비는 같은 길이의 기간끼리 비교합니다.
+        이전 기간 대비는 같은 길이의 기간끼리 비교합니다.
       </Note>
     </>
   );
@@ -136,12 +135,12 @@ function stackOpt(days: string[], ids: string[], all: Record<string, Record<stri
 }
 
 function exportDaily(days: string[], ids: string[], all: Record<string, Record<string, DaySummary>>, nameOf: (id: string) => string) {
-  const head = ["날짜", "요일", "계량기", "계량기ID", "사용량_kWh", "최대수요_kW", "최대수요_시각", "기저부하_kW", "무효전력량_kvarh", "역률", "전류불평형_%", "A상_kWh", "B상_kWh", "C상_kWh", "기록_분"];
+  const head = ["날짜", "요일", "계량기", "계량기ID", "사용량_kWh", "최대수요_kW", "최대수요_시각", "기저부하_kW", "전류불평형_%", "A상_kWh", "B상_kWh", "C상_kWh", "기록_분"];
   const rows: (string | number | null | undefined)[][] = [];
   for (const d of days) for (const id of ids) {
     const s = all[id]?.[d];
     if (!s) continue;
-    rows.push([d, DOW_KO[dow(d)], nameOf(id), id, s.kwh, s.pk, s.pki !== undefined ? slotStart(s.pki) : "", s.bl, s.kvarh, s.pf, s.ub, s.ph?.[0], s.ph?.[1], s.ph?.[2], s.n]);
+    rows.push([d, DOW_KO[dow(d)], nameOf(id), id, s.kwh, s.pk, s.pki !== undefined ? slotStart(s.pki) : "", s.bl, s.ub, s.ph?.[0], s.ph?.[1], s.ph?.[2], s.n]);
   }
   downloadCsv(`fems_일별_${days[0]}_${days[days.length - 1]}.csv`, head, rows);
 }

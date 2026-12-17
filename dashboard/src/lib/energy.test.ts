@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { compareCounter, detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
 import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
 import type { DayLog, LogRec } from "./types";
+import { detectOffset, deviceDates, nextEntry, offsetAt, remap } from "./clock";
 
 // Shelly 스크립트의 날짜 함수와 결과가 같은지 확인
 const ctx: Record<string, unknown> = {
@@ -169,5 +170,43 @@ describe("누적 계량값 대조·합산 (가짜 데이터)", () => {
     const empty = summarize(toSeries("2027-01-15", {}), true);
     const t = mergeSummaries([full, empty])!;
     expect(t.pk).toBeCloseTo(full.pk!, 6);
+  });
+});
+
+describe("계량기 시계(시간대) 자동 보정", () => {
+  const now = Date.UTC(2026, 11, 17, 6, 15, 0); // KST 15:15
+  const up = now - 30_000;
+  it("정상 계량기는 0", () => {
+    expect(detectOffset({ ts: up / 1000 - 90, up }, now)).toBe(0);
+  });
+  it("9시간 늦은 계량기 감지 (#7 사례)", () => {
+    expect(detectOffset({ ts: up / 1000 - 9 * 3600 - 90, up }, now)).toBe(32400);
+  });
+  it("애매한 차이(밀린 전송 2시간 반)는 판단 안 함", () => {
+    expect(detectOffset({ ts: up / 1000 - 9000, up }, now)).toBeNull();
+  });
+  it("다른 정시 차이(3시간 빠름)도 계량기별로 감지", () => {
+    expect(detectOffset({ ts: up / 1000 + 3 * 3600 - 150, up }, now)).toBe(-3 * 3600);
+  });
+  it("오래된 수신(15분 넘음)은 판단 안 함", () => {
+    expect(detectOffset({ ts: up / 1000 - 90, up: now - 20 * 60_000 }, now)).toBeNull();
+  });
+  it("보정 이력: 처음 발견은 모든 기록, 시계가 맞춰진 뒤는 새 기록만", () => {
+    const raw = up / 1000 - 32400 - 90;
+    const e1 = nextEntry(undefined, raw, 32400)!;
+    expect(e1).toEqual([0, 32400]);
+    const fixedRaw = up / 1000 + 3 * 3600 - 90; // 3시간 뒤 시계가 맞춰짐
+    const e2 = nextEntry([e1], fixedRaw, 0)!;
+    expect(offsetAt([e1, e2], raw + 600)).toBe(32400); // 맞춰지기 전 기록
+    expect(offsetAt([e1, e2], fixedRaw)).toBe(0); // 맞춰진 뒤 기록
+  });
+  it("기기 06:01 기록은 실제 15:01 로 옮겨짐", () => {
+    const hist: [number, number][] = [[0, 32400]];
+    const devTs = dateStartTs("2026-12-17") + 6 * 3600 + 60;
+    const raw = { "0601": { ts: devTs, e: 1, ea: 0, eb: 0, ec: 0, q: 0, pmax: 0, va: 0, vb: 0, vc: 0, ia: 0, ib: 0, ic: 0 } };
+    expect(deviceDates("2026-12-17", hist)).toEqual(["2026-12-16", "2026-12-17"]);
+    const out = remap("2026-12-17", [{}, raw], hist);
+    expect(Object.keys(out)).toEqual(["1501"]);
+    expect(out["1501"].ts).toBe(devTs + 32400);
   });
 });

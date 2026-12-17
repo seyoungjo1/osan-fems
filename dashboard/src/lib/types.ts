@@ -26,13 +26,32 @@ export type EnergyMode = "interval" | "cumulative";
 
 export type MeterStatus = "online" | "delayed" | "offline" | "nodata";
 
+/**
+ * 계량기 ↔ 설비 매핑. fems/{SECRET}/_meta/meters/{METER_ID} 에 저장 (대시보드 "설비 매핑" 화면에서 입력).
+ * Shelly 기기 이름(latest.name)보다 우선함. 모든 항목 선택.
+ */
+export interface MeterInfo {
+  name?: string; // 표시 이름 (예: 1공장 프레스 라인)
+  g1?: string; // 대분류 (예: 1공장)
+  g2?: string; // 중분류 (예: 프레스 라인)
+  g3?: string; // 소분류 (예: 유압 설비)
+  panel?: string; // 분전반·차단기 (예: MCC-3 / 3번 차단기)
+  note?: string; // 메모 (설치일, 교체 이력 등)
+  prev?: string; // 이 기기가 교체한 옛 계량기 ID
+  order?: number; // 표시 순서 (작을수록 위)
+  hidden?: boolean; // 화면 목록에서 숨김 (철거·시험용)
+}
+
 export interface Meter {
   id: string;
-  name: string; // latest.name 이 없으면 id
+  info?: MeterInfo;
+  name: string; // 매핑 이름 > latest.name > id
   color: string; // 계량기별 고정 색 (모든 화면에서 동일)
   colorIndex: number;
-  latest: Latest | null;
+  latest: Latest | null; // ts 는 시계 보정 후 값
   status: MeterStatus;
+  off?: number; // 기기 시계 보정(초). 0이면 정상, 32400 = 기기 시계가 9시간 늦어 대시보드가 더함
+  clockObs?: { off: number; since: number; last: number }; // 아직 보정 안 한 시계 차이 (처음·마지막으로 본 수신 시각 ms)
 }
 
 /**

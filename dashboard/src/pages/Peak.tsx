@@ -14,10 +14,11 @@ import type { DaySummary } from "../lib/types";
 import { SEQ_BLUE } from "../lib/palette";
 
 export default function Peak() {
-  const { store, meters, sel, nameOf, colorOf, version, dark } = useFems();
+  const { store, sel, nameOf, colorOf, version, dark } = useFems();
   const today = todayKst();
   const [ym, setYm] = useState(today.slice(0, 7));
-  const ids = sel === "all" ? meters.map((m) => m.id) : [sel];
+  const { ids } = useFems();
+  const multi = ids.length > 1;
 
   const st = useAsync(async () => {
     const from = monthFirst(addMonths(ym, -1)), to = monthLast(ym) < today ? monthLast(ym) : today;
@@ -65,7 +66,7 @@ export default function Peak() {
       <Button size="sm" variant="ghost" onClick={() => setYm(addMonths(ym, -1))} title="전월"><ChevronLeft className="size-4" /></Button>
       <DateInput type="month" value={ym} onChange={setYm} max={today.slice(0, 7)} />
       <Button size="sm" variant="ghost" onClick={() => setYm(addMonths(ym, 1))} disabled={ym >= today.slice(0, 7)} title="다음 달"><ChevronRight className="size-4" /></Button>
-      <span className="text-sm text-muted-foreground">{sel === "all" ? "전체 합계" : nameOf(sel)}{v ? ` · 기록 있는 날 ${v.coveredDays}/${v.days.length}일 기준` : ""}</span>
+      <span className="text-sm text-muted-foreground">{multi ? `${nameOf(sel)} 합계 (${ids.length}대)` : nameOf(sel)}{v ? ` · 기록 있는 날 ${v.coveredDays}/${v.days.length}일 기준` : ""}</span>
     </div>
   );
 
@@ -100,17 +101,17 @@ export default function Peak() {
           <CardBody><EChart height={280} option={opts.dur} /></CardBody>
         </Card>
         <Card>
-          <CardHeader title="상위 15분 구간 10개" desc={sel === "all" ? "그 구간의 계량기별 수요 (피크를 만든 설비 찾기)" : "이 계량기의 가장 높은 구간"} />
+          <CardHeader title="상위 15분 구간 10개" desc={multi ? "그 구간의 계량기별 수요 (피크를 만든 설비 찾기)" : "이 계량기의 가장 높은 구간"} />
           <CardBody className="px-0">
             <Table>
-              <thead><tr><th>#</th><th>일시</th><th className="text-right!">수요</th>{sel === "all" && <th>계량기별</th>}</tr></thead>
+              <thead><tr><th>#</th><th>일시</th><th className="text-right!">수요</th>{multi && <th>계량기별</th>}</tr></thead>
               <tbody>
                 {v.top.map((t, k) => (
                   <tr key={k}>
                     <td className="text-muted-foreground">{k + 1}</td>
                     <td className="whitespace-nowrap">{t.d.slice(5).replace("-", "/")} ({DOW_KO[dow(t.d)]}) {slotLabel(t.i)} {isWeekend(t.d) && <Badge tone="outline">주말</Badge>}</td>
                     <td className="text-right font-medium tabular-nums">{fmt(t.kw, 1)} kW</td>
-                    {sel === "all" && (
+                    {multi && (
                       <td className="min-w-48">
                         <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted" title={t.parts.map((p) => `${nameOf(p.id)} ${fmt(p.kw, 1)}kW`).join("\n")}>
                           {t.parts.map((p) => <div key={p.id} style={{ width: `${(p.kw / t.kw) * 100}%`, background: colorOf(p.id) }} className="h-full border-r-2 border-card last:border-0" />)}

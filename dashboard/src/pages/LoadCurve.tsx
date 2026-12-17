@@ -16,7 +16,8 @@ type Cmp = "none" | "yesterday" | "week";
 export default function LoadCurve() {
   const { store, meters, sel, date, setDate, colorOf, nameOf, version, dark } = useFems();
   const [cmp, setCmp] = useState<Cmp>("yesterday");
-  const ids = sel === "all" ? meters.map((m) => m.id) : [sel];
+  const { ids } = useFems();
+  const multi = ids.length > 1;
   const cmpDate = cmp === "yesterday" ? addDays(date, -1) : cmp === "week" ? addDays(date, -7) : null;
   const today = todayKst();
 
@@ -39,14 +40,14 @@ export default function LoadCurve() {
     return { max, maxI, min: Math.min(...vals), avg: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length };
   }, [st.data]);
 
-  const legend = sel === "all"
+  const legend = multi
     ? meters.map((m) => ({ name: m.name, color: colorOf(m.id) }))
     : ["A상", "B상", "C상"].map((n, i) => ({ name: n, color: phaseColors(dark)[i] }));
   if (cmpDate) legend.push({ name: `${cmp === "yesterday" ? "어제" : "지난주 같은 요일"} (${cmpDate.slice(5)}) 합계`, color: "#8a8a8a", dashed: true } as never);
 
   return (
     <Card>
-      <CardHeader title={`1분 전력 — ${fmtDateKo(date)}`} desc={sel === "all" ? "계량기별로 쌓은 합계 (kW = 1분 사용량 Wh × 60 ÷ 1000)" : `${nameOf(sel)} — 상별로 쌓음`}
+      <CardHeader title={`1분 전력 — ${fmtDateKo(date)}`} desc={multi ? "계량기별로 쌓은 합계 (kW = 1분 사용량 Wh × 60 ÷ 1000)" : `${nameOf(sel)} — 상별로 쌓음`}
         action={<>
           <Button size="sm" variant="ghost" onClick={() => setDate(addDays(date, -1))} title="전날"><ChevronLeft className="size-4" /></Button>
           <DateInput value={date} onChange={setDate} max={today} />
@@ -75,12 +76,13 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return <div className="rounded-lg bg-muted/60 px-3 py-2"><div className="text-xs text-muted-foreground">{label}</div><div className="font-semibold tabular-nums">{value}</div>{sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}</div>;
 }
 
-function buildOpt(cur: MinuteSeries[], prev: MinuteSeries[] | null, ids: string[], sel: string, colorOf: (id: string) => string, nameOf: (id: string) => string, cmpDate: string | null): Option {
+function buildOpt(cur: MinuteSeries[], prev: MinuteSeries[] | null, ids: string[], _sel: string, colorOf: (id: string) => string, nameOf: (id: string) => string, cmpDate: string | null): Option {
   const { base, ax } = chartTheme();
   const x = Array.from({ length: MINUTES }, (_, i) => minuteLabel(i));
   const series: object[] = [];
   const pc = phaseColors();
-  if (sel === "all") {
+  const multi = ids.length > 1;
+  if (multi) {
     cur.forEach((s, k) => series.push({
       name: nameOf(ids[k]), type: "line", stack: "t", symbol: "none", connectNulls: false, data: kwSeries(s.e),
       lineStyle: { width: 1, color: colorOf(ids[k]) }, areaStyle: { color: colorOf(ids[k]), opacity: 0.55 }, itemStyle: { color: colorOf(ids[k]) },

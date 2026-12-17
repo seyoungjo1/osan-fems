@@ -102,8 +102,8 @@ function ExportCard() {
       const all = await store.allSummaries(from, to);
       const days = dateRange(from, to);
       if (res === "day") {
-        const head = ["날짜", "요일", "계량기", "계량기ID", "사용량_kWh", "최대수요_kW", "최대수요_시각", "기저부하_kW", "무효전력량_kvarh", "역률", "전류불평형_%", "A상_kWh", "B상_kWh", "C상_kWh", "기록_분"];
-        const rows = days.flatMap((d) => meters.map((m) => { const s = all[m.id]?.[d]; return s ? [d, DOW_KO[dow(d)], nameOf(m.id), m.id, s.kwh, s.pk, s.pki !== undefined ? slotStart(s.pki) : "", s.bl, s.kvarh, s.pf, s.ub, s.ph?.[0], s.ph?.[1], s.ph?.[2], s.n] : null; }).filter(Boolean)) as (string | number | undefined)[][];
+        const head = ["날짜", "요일", "계량기", "계량기ID", "사용량_kWh", "최대수요_kW", "최대수요_시각", "기저부하_kW", "전류불평형_%", "A상_kWh", "B상_kWh", "C상_kWh", "기록_분"];
+        const rows = days.flatMap((d) => meters.map((m) => { const s = all[m.id]?.[d]; return s ? [d, DOW_KO[dow(d)], nameOf(m.id), m.id, s.kwh, s.pk, s.pki !== undefined ? slotStart(s.pki) : "", s.bl, s.ub, s.ph?.[0], s.ph?.[1], s.ph?.[2], s.n] : null; }).filter(Boolean)) as (string | number | undefined)[][];
         downloadCsv(`fems_일별_${from}_${to}.csv`, head, rows);
       } else {
         const head = ["날짜", "시각", ...meters.flatMap((m) => [`${nameOf(m.id)} kWh`, `${nameOf(m.id)} 수요kW`])];

@@ -2,7 +2,7 @@
 // 모두 Firebase 값(1분 기록 -> 하루 요약)만으로 계산. 요금·생산량 등 외부 값은 쓰지 않음.
 import type { DaySummary, Meter } from "./types";
 import { coverage, demandOf, loadFactor } from "./energy";
-import { SLOTS, addDays, fmtTimeKst, isWeekend, nowMinuteKst, slotLabel, todayKst } from "./kst";
+import { SLOTS, addDays, isWeekend, nowMinuteKst, slotLabel, todayKst } from "./kst";
 
 export type DayType = "weekday" | "weekend";
 export const dayType = (d: string): DayType => (isWeekend(d) ? "weekend" : "weekday");
@@ -66,7 +66,7 @@ export function kwhUntil(s: DaySummary | undefined, minute: number): number | nu
 export type Level = "critical" | "warning" | "info";
 export interface Alert {
   level: Level;
-  kind: string; // 분류 (통신, 시계, 누락, 전압, 역률, 계측, 수요, 이상, 불평형)
+  kind: string; // 분류 (통신, 시계, 누락, 전압, 계측, 수요, 이상, 불평형)
   meterId: string;
   meterName: string;
   title: string;
@@ -110,11 +110,13 @@ export function buildAlerts({ meters, today, history }: AlertInput): Alert[] {
     } else if (m.status === "delayed") {
       out.push({ ...base, level: "warning", kind: "통신", title: "데이터 수신 지연", detail: "5분 주기 전송이 12분 넘게 오지 않았습니다." });
     }
-    // 1-1) 기록 시각이 수신 시각보다 크게 늦음: 기기 시계(시간대·NTP) 문제 또는 밀린 기록 전송 중
-    const lag = m.latest?.up && m.latest.ts ? m.latest.up / 1000 - (m.latest.ts + 60) : 0;
-    if (m.status === "online" && lag > 30 * 60) {
-      const hh = Math.floor(lag / 3600), mm = Math.round((lag % 3600) / 60);
-      out.push({ ...base, level: "warning", kind: "시계", title: `기록 시각이 ${hh ? hh + "시간 " : ""}${mm}분 늦음`, detail: `마지막 1분 기록 시각(${fmtTimeKst(m.latest!.ts!)})이 Firebase 수신 시각보다 ${hh ? hh + "시간 " : ""}${mm}분 늦습니다. 밀린 기록을 보내는 중이 아니라면 계량기 시계(Settings > Date & Time의 시간대·NTP)를 확인하세요. 시계가 틀리면 기록이 다른 시각·날짜에 쌓입니다.`, value: lag });
+    // 1-1) 시계 차이: 아직 보정 전(관찰 중) / 보정 중
+    if (m.clockObs) {
+      const hh = m.clockObs.off / 3600, mins = Math.round((m.clockObs.last - m.clockObs.since) / 60000);
+      out.push({ ...base, level: "warning", kind: "시계", title: `기록 시각이 한국 시간과 ${Math.abs(hh)}시간 다름`, detail: `Firebase 수신 시각 기준으로 계량기 시계가 ${Math.abs(hh)}시간 ${hh > 0 ? "늦습니다" : "빠릅니다"} (${mins}분째 관찰). 2시간 넘게 계속되면 자동으로 한국 시간으로 보정합니다. 바로 고치려면 설비 매핑 화면의 "한국시간으로 보정" 버튼을 누르세요.`, value: hh });
+    } else if (m.off) {
+      const hh = Math.abs(m.off) / 3600;
+      out.push({ ...base, level: "info", kind: "시계", title: `계량기 시계 ${hh}시간 ${m.off > 0 ? "늦음" : "빠름"} — 한국 시간으로 보정 중`, detail: `대시보드가 이 계량기 기록에 ${hh}시간을 ${m.off > 0 ? "더해서" : "빼서"} 보여 줍니다. 보정 이력은 _meta/clock 에 남고, 설비 매핑 화면에서 해제할 수 있습니다. (원본 DB 기록의 날짜·시각 키는 계량기 시계 기준 그대로)`, value: m.off / 3600 });
     }
     const s = today[m.id];
     const h = history[m.id] ?? {};
@@ -136,10 +138,6 @@ export function buildAlerts({ meters, today, history }: AlertInput): Alert[] {
         if (vmin < lo || vmax > hi) {
           out.push({ ...base, level: "warning", kind: "전압", title: "전압 허용 범위 이탈", detail: `오늘 1분 평균 전압 ${vmin.toFixed(1)}~${vmax.toFixed(1)}V (기준 ${nom}V: ${lo}~${hi}V)`, value: vmin < lo ? vmin : vmax, threshold: vmin < lo ? lo : hi });
         }
-      }
-      // 4) 역률
-      if (s.pf !== undefined && s.kwh > 5 && s.pf < PF_REF) {
-        out.push({ ...base, level: "info", kind: "역률", title: `오늘 역률 ${(s.pf * 100).toFixed(1)}%`, detail: `참고 기준 ${PF_REF * 100}% 미만 (지상 무효전력량 기준). 진상 콘덴서 상태를 점검해 보세요.`, value: s.pf, threshold: PF_REF });
       }
       // 4-1) 계측 일관성 (사용량 vs 전압×전류)
       if (s.psx !== undefined && s.psx > 20) {

@@ -1,11 +1,13 @@
 // 화면 틀: 왼쪽 메뉴 + 위쪽 막대 (shadcn/ui 대시보드 예제의 사이드바 구성)
 import { type ReactNode } from "react";
 import {
-  Activity, BarChart3, Bell, Database, Gauge, LayoutDashboard, Moon, MoonStar, RefreshCw, Sun, Waves, Zap,
+  Activity, BarChart3, Bell, Cable, Database, Gauge, LayoutDashboard, Moon, MoonStar, RefreshCw, Sun, Waves, Zap,
 } from "lucide-react";
 import { type Page, useFems } from "./state";
 import { Badge, Button, cn, Select } from "./components/ui";
 import { fmtAgo } from "./lib/kst";
+import { buildTree, flatten, hasGroups, pathOf } from "./lib/groups";
+import type { Meter } from "./lib/types";
 import { useOverview } from "./overview-data";
 import Overview from "./pages/Overview";
 import LoadCurve from "./pages/LoadCurve";
@@ -15,6 +17,7 @@ import Quality from "./pages/Quality";
 import Baseload from "./pages/Baseload";
 import Alerts from "./pages/Alerts";
 import DataPage from "./pages/DataPage";
+import MetersPage from "./pages/Meters";
 
 const NAV: { page: Page; label: string; icon: ReactNode; desc: string }[] = [
   { page: "overview", label: "개요", icon: <LayoutDashboard className="size-4" />, desc: "지금 상태와 오늘 사용량" },
@@ -24,6 +27,7 @@ const NAV: { page: Page; label: string; icon: ReactNode; desc: string }[] = [
   { page: "quality", label: "전력 품질", icon: <Waves className="size-4" />, desc: "상별 전압·전류, 불평형, 역률" },
   { page: "baseload", label: "기저부하", icon: <MoonStar className="size-4" />, desc: "꺼지지 않는 부하와 수요 분포" },
   { page: "alerts", label: "알림", icon: <Bell className="size-4" />, desc: "통신·데이터·전력 이상" },
+  { page: "meters", label: "설비 매핑", icon: <Cable className="size-4" />, desc: "계량기 ID ↔ 설치 위치·측정 설비 대응표 (Firebase _meta 에 저장)" },
   { page: "data", label: "데이터 관리", icon: <Database className="size-4" />, desc: "용량, 내보내기, 백업·정리" },
 ];
 
@@ -73,6 +77,7 @@ export default function App() {
           {page === "baseload" && <Baseload />}
           {page === "alerts" && <Alerts />}
           {page === "data" && <DataPage />}
+          {page === "meters" && <MetersPage />}
         </main>
       </div>
     </div>
@@ -81,7 +86,7 @@ export default function App() {
 
 function TopBar({ title, desc }: { title: string; desc: string }) {
   const { meters, sel, setSel, refresh, refreshing, lastRefresh, dark, toggleDark, cfg, page } = useFems();
-  const meterPick = !["data", "alerts", "compare"].includes(page);
+  const meterPick = !["data", "alerts", "compare", "meters"].includes(page);
   return (
     <header className="no-print sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-3 border-b bg-card/85 px-4 py-2 backdrop-blur md:px-6">
       <div className="min-w-0 flex-1">
@@ -93,7 +98,7 @@ function TopBar({ title, desc }: { title: string; desc: string }) {
       </div>
       {meterPick && (
         <Select value={sel} onChange={setSel} label="계량기"
-          options={[{ value: "all", label: `전체 (${meters.length}대 합계)` }, ...meters.map((m) => ({ value: m.id, label: m.name }))]} />
+          options={selectOptions(meters)} />
       )}
       <span className="hidden text-xs text-muted-foreground lg:inline" title={new Date(lastRefresh).toLocaleString("ko-KR")}>갱신 {fmtAgo(lastRefresh)}</span>
       <Button size="sm" onClick={() => refresh()} disabled={refreshing} title="새로고침 (1분마다 자동)">
@@ -114,4 +119,14 @@ function SideFooter() {
       {store.writeFailed && <div className="text-text-critical">일별 요약 저장 실패 (읽기 전용으로 동작)</div>}
     </div>
   );
+}
+
+/** 계량기 선택 목록: 전체 + (분류가 있으면) 대분류›중분류›소분류 묶음 + 계량기 */
+function selectOptions(meters: Meter[]) {
+  const opts: { value: string; label: string; group?: string }[] = [{ value: "all", label: `전체 (${meters.length}대 합계)` }];
+  if (!hasGroups(meters)) return opts.concat(meters.map((m) => ({ value: m.id, label: m.name })));
+  const flat = flatten(buildTree(meters));
+  for (const n of flat) if (n.level < 3) opts.push({ value: n.key, label: `${"\u3000".repeat(n.level)}${n.label} (${n.ids.length}대)`, group: "묶음 합계" });
+  for (const n of flat) if (n.level === 3) opts.push({ value: n.key, label: n.label, group: "계량기 · " + pathOf(n.meter!)[0] });
+  return opts;
 }

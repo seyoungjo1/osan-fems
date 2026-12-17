@@ -76,14 +76,22 @@ export function Segmented<T extends string>({ value, onChange, options, size = "
 }
 
 export function Select<T extends string>({ value, onChange, options, label, className }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label?: string; className?: string;
+  value: T; onChange: (v: T) => void; options: { value: T; label: string; group?: string }[]; label?: string; className?: string;
 }) {
+  // group 이 있으면 <optgroup> 으로 묶음 (같은 group 끼리 순서 유지)
+  const groups: { g?: string; items: typeof options }[] = [];
+  for (const o of options) {
+    const last = groups[groups.length - 1];
+    if (last && last.g === o.group) last.items.push(o); else groups.push({ g: o.group, items: [o] });
+  }
   return (
     <label className={cn("inline-flex items-center gap-2 text-[13px]", className)}>
       {label && <span className="text-muted-foreground">{label}</span>}
       <select value={value} onChange={(e) => onChange(e.target.value as T)}
         className="h-9 max-w-64 rounded-lg border bg-card px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring">
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {groups.map((g, i) => g.g
+          ? <optgroup key={i} label={g.g}>{g.items.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>
+          : g.items.map((o) => <option key={o.value} value={o.value}>{o.label}</option>))}
       </select>
     </label>
   );

@@ -4,9 +4,10 @@ import type { AppConfig, Meter } from "./lib/types";
 import { FemsStore } from "./lib/store";
 import { meterColor } from "./lib/palette";
 import { todayKst } from "./lib/kst";
+import { idsOf, isGroupSel, labelOf } from "./lib/groups";
 
-export type Page = "overview" | "load" | "peak" | "compare" | "quality" | "baseload" | "alerts" | "data";
-export const PAGES: Page[] = ["overview", "load", "peak", "compare", "quality", "baseload", "alerts", "data"];
+export type Page = "overview" | "load" | "peak" | "compare" | "quality" | "baseload" | "alerts" | "meters" | "data";
+export const PAGES: Page[] = ["overview", "load", "peak", "compare", "quality", "baseload", "alerts", "meters", "data"];
 
 interface Ctx {
   cfg: AppConfig;
@@ -20,7 +21,9 @@ interface Ctx {
   toggleDark: () => void;
   page: Page;
   go: (p: Page) => void;
-  sel: string; // "all" 또는 계량기 id
+  sel: string; // "all" | 계량기 id | "grp:대분류>중분류>소분류"
+  ids: string[]; // 선택값에 들어가는 계량기 id들
+  multi: boolean; // 계량기 2대 이상을 합친 선택인지 (전체·묶음)
   setSel: (s: string) => void;
   date: string;
   setDate: (d: string) => void;
@@ -119,11 +122,14 @@ export function FemsProvider({ cfg, store, children }: { cfg: AppConfig; store: 
 
   const value = useMemo<Ctx>(() => {
     const idx = new Map(meters.map((m) => [m.id, m]));
+    const valid = sel === "all" || idx.has(sel) || (isGroupSel(sel) && idsOf(sel, meters).length > 0);
+    const s = valid ? sel : "all";
+    const ids = idsOf(s, meters);
     return {
       cfg, store, meters, version, refreshing, lastRefresh, refresh, dark, toggleDark, page, go,
-      sel: sel === "all" || idx.has(sel) ? sel : "all", setSel, date, setDate, traffic,
-      colorOf: (id) => (id === "all" ? (dark ? "#338ced" : "#257de0") : meterColor(idx.get(id)?.colorIndex ?? 99, dark)),
-      nameOf: (id) => idx.get(id)?.name ?? id,
+      sel: s, ids, multi: s === "all" || isGroupSel(s), setSel, date, setDate, traffic,
+      colorOf: (id) => (id === "all" || isGroupSel(id) ? (dark ? "#338ced" : "#257de0") : meterColor(idx.get(id)?.colorIndex ?? 99, dark)),
+      nameOf: (id) => (id === "all" || isGroupSel(id) ? labelOf(id, meters) : idx.get(id)?.name ?? id),
     };
   }, [cfg, store, meters, version, refreshing, lastRefresh, refresh, dark, toggleDark, page, go, sel, setSel, date, traffic]);
 

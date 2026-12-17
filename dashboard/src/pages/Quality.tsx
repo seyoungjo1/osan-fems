@@ -1,4 +1,5 @@
-// 전력 품질: 상별 전압·전류(1분), 15분 역률·전류 불평형, 월간 상별 사용량
+// 전력 품질: 상별 전압·전류(1분), 15분 전류 불평형, 월간 상별 사용량
+// (역률은 뺌: 이 계량기 설정에서는 무효전력량이 기록되지 않음 — 현장 확인 2026-12-17)
 // phasewatch(Shelly Pro 3EM 대시보드)의 전압 범위 밴드·상별 색·일별 상별 쌓은 막대,
 // Schneider EcoStruxure PME의 불평형 추세, 한전 파워플래너의 유·무효전력/역률 조회를 참고
 import { useMemo } from "react";
@@ -6,8 +7,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAsync, useFems } from "../state";
 import { Button, Card, CardBody, CardHeader, DateInput, Empty, ErrorBox, Kpi, Legend, Note, Select, Spinner, fmt, pct } from "../components/ui";
 import { EChart, chartTheme, type Option } from "../components/EChart";
-import { type MinuteSeries, powerFactor, unbalance } from "../lib/energy";
-import { PF_REF, UB_REF, nominalVoltage, voltageBand } from "../lib/analysis";
+import { type MinuteSeries, unbalance } from "../lib/energy";
+import { UB_REF, nominalVoltage, voltageBand } from "../lib/analysis";
 import { MINUTES, SLOTS, addDays, dateRange, fmtDateKo, isWeekend, minuteLabel, monthFirst, slotLabel, slotStart, todayKst } from "../lib/kst";
 import { phaseColors } from "../lib/palette";
 import type { DaySummary } from "../lib/types";
@@ -15,9 +16,9 @@ import type { DaySummary } from "../lib/types";
 const PH = ["A상", "B상", "C상"];
 
 export default function Quality() {
-  const { store, meters, sel, setSel, date, setDate, version, dark } = useFems();
+  const { store, meters, ids, nameOf, setSel, date, setDate, version, dark } = useFems();
   const today = todayKst();
-  const id = sel === "all" ? meters[0]?.id : sel;
+  const id = ids.length === 1 ? ids[0] : ids[0] ?? meters[0]?.id;
 
   const st = useAsync(async () => {
     if (!id) return null;
@@ -35,24 +36,19 @@ export default function Quality() {
     const nom = nominalVoltage(vavg);
     const band = voltageBand(nom);
     const out = vs.filter((x) => x < band[0] || x > band[1]).length;
-    // 15분 역률·불평형
-    const pf: (number | null)[] = [], ub: (number | null)[] = [];
+    // 15분 전류 불평형
+    const ub: (number | null)[] = [];
     for (let k = 0; k < SLOTS; k++) {
-      let p = 0, q = 0, n = 0, us = 0, un = 0;
+      let us = 0, un = 0;
       for (let i = k * 15; i < k * 15 + 15; i++) {
-        if (s.e[i] !== null) { p += s.e[i]!; q += s.q[i] ?? 0; n++; }
         const a = s.ia[i], b = s.ib[i], c = s.ic[i];
         if (a !== null && b !== null && c !== null && (a + b + c) / 3 >= 1) { us += unbalance(a, b, c); un++; }
       }
-      const f = n ? powerFactor(p, q) : null;
-      pf.push(f === null ? null : +(f * 100).toFixed(2));
       ub.push(un ? +(us / un).toFixed(2) : null);
     }
-    let P = 0, Q = 0; for (let i = 0; i < MINUTES; i++) if (s.e[i] !== null) { P += s.e[i]!; Q += s.q[i] ?? 0; }
-    const dayPf = powerFactor(P, Q);
     const ubv = ub.filter((x): x is number => x !== null);
     const iMax = [s.ia, s.ib, s.ic].map((a) => Math.max(0, ...a.filter((x): x is number => x !== null)));
-    return { s, nom, band, out, total: vs.length, vmin: Math.min(...vs), vmax: Math.max(...vs), pf, ub, dayPf, ubAvg: ubv.length ? ubv.reduce((a, b) => a + b, 0) / ubv.length : null, ubMax: ubv.length ? Math.max(...ubv) : null, iMax };
+    return { s, nom, band, out, total: vs.length, vmin: Math.min(...vs), vmax: Math.max(...vs), ub, ubAvg: ubv.length ? ubv.reduce((a, b) => a + b, 0) / ubv.length : null, ubMax: ubv.length ? Math.max(...ubv) : null, iMax };
   }, [st.data]);
 
   const opts = useMemo(() => {
@@ -61,7 +57,6 @@ export default function Quality() {
     return {
       volt: lineOpt(v.s, ["va", "vb", "vc"], "V", pc, v.band),
       cur: lineOpt(v.s, ["ia", "ib", "ic"], "A", pc, null),
-      pf: slotOpt(v.pf, "역률 %", PF_REF * 100, "#257de0", [60, 100]),
       ub: slotOpt(v.ub, "불평형 %", UB_REF, "#f47230", null),
       month: monthOpt(st.data.sums, date, pc),
     };
@@ -73,7 +68,7 @@ export default function Quality() {
       <Button size="sm" variant="ghost" onClick={() => setDate(addDays(date, -1))}><ChevronLeft className="size-4" /></Button>
       <DateInput value={date} onChange={setDate} max={today} />
       <Button size="sm" variant="ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= today}><ChevronRight className="size-4" /></Button>
-      <span className="text-sm text-muted-foreground">{fmtDateKo(date)}{sel === "all" ? " · 전력 품질은 계량기 하나씩 봅니다" : ""}</span>
+      <span className="text-sm text-muted-foreground">{fmtDateKo(date)}{ids.length > 1 ? ` · 전력 품질은 계량기 하나씩 봅니다 (지금: ${nameOf(id ?? "")})` : ""}</span>
     </div>
   );
   if (!id) return <Empty>계량기가 없습니다</Empty>;
@@ -85,10 +80,9 @@ export default function Quality() {
   return (
     <>
       {head}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kpi label="전압 범위 (1분 평균)" value={`${fmt(v.vmin, 1)}~${fmt(v.vmax, 1)}`} unit="V" tone={v.out ? "warning" : undefined}
           sub={<span>기준 {v.nom}V ({v.band[0]}~{v.band[1]}V) · 벗어난 값 {v.out}건</span>} />
-        <Kpi label="하루 역률" value={v.dayPf === null ? "–" : fmt(v.dayPf * 100, 1)} unit="%" tone={v.dayPf !== null && v.dayPf < PF_REF ? "warning" : undefined} sub={<span>지상 무효전력량 기준 · 참고 {PF_REF * 100}%</span>} />
         <Kpi label="전류 불평형 평균" value={pct(v.ubAvg, 1)} tone={v.ubAvg !== null && v.ubAvg > UB_REF ? "warning" : undefined} sub={<span>15분 최대 {pct(v.ubMax, 1)} · 참고 {UB_REF}%</span>} />
         <Kpi label="상별 최대 전류 (1분 평균)" value={v.iMax.map((x) => fmt(x, 0)).join(" / ")} unit="A" sub={<span>A / B / C상</span>} />
       </div>
@@ -101,11 +95,7 @@ export default function Quality() {
           <CardHeader title="상별 전류" desc="1분 평균" action={<Legend items={PH.map((n, i) => ({ name: n, color: pc[i] }))} />} />
           <CardBody><EChart height={260} option={opts.cur} /></CardBody>
         </Card>
-        <Card>
-          <CardHeader title="15분 역률" desc={`P ÷ √(P² + Q²). 점선 = 참고 기준 ${PF_REF * 100}%`} />
-          <CardBody><EChart height={220} option={opts.pf} /></CardBody>
-        </Card>
-        <Card>
+        <Card className="xl:col-span-2">
           <CardHeader title="15분 전류 불평형률" desc={`평균에서 가장 먼 상의 차이 ÷ 평균. 평균 전류 1A 미만 구간 제외 · 점선 = 참고 ${UB_REF}%`} />
           <CardBody><EChart height={220} option={opts.ub} /></CardBody>
         </Card>
@@ -116,7 +106,7 @@ export default function Quality() {
       </Card>
       <Note>
         허용 전압: 표준전압 220V는 ±13V(전기사업법 시행규칙의 표준전압·허용오차), 그 밖의 전압은 ±6%를 참고값으로 씁니다. 공칭전압은 측정 평균에 가장 가까운 표준값으로 자동 판정합니다.
-        역률 {PF_REF * 100}%·불평형 {UB_REF}%는 점검 참고값이며 요금·법정 기준으로 쓰지 않습니다.
+        불평형 {UB_REF}%는 점검 참고값입니다. 역률은 이 계량기 설정에서 무효전력량이 기록되지 않아 표시하지 않습니다.
       </Note>
     </>
   );

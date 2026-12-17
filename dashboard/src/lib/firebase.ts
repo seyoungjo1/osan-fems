@@ -104,6 +104,8 @@ export async function loadConfig(): Promise<AppConfig> {
 }
 
 function checkConfig(cfg: AppConfig): AppConfig {
+  // Cloudflare 사이트: 같은 주소의 /fems/_/... 로 요청하면 서버(Worker)가 비밀 문자열을 붙여 Firebase로 전달
+  if (cfg.dbUrl === "same-origin") cfg = { ...cfg, dbUrl: location.origin };
   if (!cfg.dbUrl || !cfg.secret || cfg.secret === "SECRET_HERE") throw new Error("config.json 의 dbUrl·secret 값을 확인하세요");
   return cfg;
 }

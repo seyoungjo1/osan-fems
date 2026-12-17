@@ -7,12 +7,14 @@
 //   fems/{S}/{id}/log?shallow=true               기록이 있는 날짜 목록
 //   fems/{S}/_daily/{id}?orderBy=$key&startAt&endAt  지난 날 요약 (한 번 계산하면 재사용)
 import { Db } from "./firebase";
-import type { DayLog, DaySummary, Latest, Meter, MeterStatus } from "./types";
+import type { DayLog, DaySummary, Latest, Meter, MeterInfo, MeterStatus } from "./types";
 import { type CounterCheck, type CounterSnap, MinuteSeries, SUMMARY_VERSION, compareCounter, summarize, toSeries } from "./energy";
-import { addDays, diffDays, kstDate, kstHM, todayKst } from "./kst";
+import { addDays, diffDays, kstDate, kstHM, monthLast, todayKst } from "./kst";
 import { meterColor } from "./palette";
+import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, realDates, remap } from "./clock";
 
 export const DAILY = "_daily";
+export const MONTHLY = "_monthly";
 
 /** 통신 상태 판정: Shelly는 5분마다 보내므로 12분 안이면 정상, 1시간 안이면 지연 */
 export function statusOf(l: Latest | null): MeterStatus {
@@ -37,12 +39,20 @@ export class FemsStore {
   meters: Meter[] = [];
   /** 지난 날 원본 (메모리 캐시, 세션 동안만) */
   private rawCache = new Map<string, DayLog>();
+  private recentRaw = new Map<string, { at: number; log: DayLog }>();
   /** 오늘 원본: 새 분만 이어 받음 */
   private today = new Map<string, { date: string; log: DayLog }>();
   private summaryCache = new Map<string, Record<string, DaySummary>>(); // id -> date -> 요약
   private summaryRangeLoaded = new Map<string, Set<string>>(); // id -> 불러온 달 "YYYY-MM"
   private logDates = new Map<string, { at: number; dates: string[] }>();
   private computing = new Map<string, Promise<void>>();
+  /** 계량기별 시계 보정 이력 (fems/{S}/_meta/clock) */
+  clock = new Map<string, ClockHist>();
+  /** 기기 시계 기준 마지막 기록 시각 (latest.ts 원본) */
+  private rawTs = new Map<string, number>();
+  private rawLatest = new Map<string, Latest>();
+  /** 시계 차이가 처음 보인 때·마지막으로 보인 때 (fems/{S}/_meta/clockobs) */
+  private clockObs = new Map<string, { off: number; since: number; last: number }>();
   /** 요약을 Firebase에 쓰지 못하면(권한 등) 메모리에만 둠 */
   writeFailed = false;
   lastError: string | null = null;
@@ -52,30 +62,59 @@ export class FemsStore {
   }
 
   // ---------- 계량기 ----------
+  /** 전체 계량기 (숨김 포함, 설비 매핑 화면용). meters 는 숨김을 뺀 표시 목록 */
+  all: Meter[] = [];
+
   async loadMeters(): Promise<Meter[]> {
     const ids = (await this.db.keys("")).filter((k) => !k.startsWith("_"));
-    const latest = await Promise.all(ids.map((id) => this.db.get<Latest>(id + "/latest").catch(() => null)));
-    this.meters = ids.map((id, i) => ({
-      id,
-      name: (latest[i]?.name || "").trim() || id,
-      colorIndex: i,
-      color: meterColor(i),
-      latest: latest[i],
-      status: statusOf(latest[i]),
-    }));
-    this.meters.forEach((m) => noteSnap(m.id, m.latest));
+    const [rawLatest, infos, clk, obs] = await Promise.all([
+      Promise.all(ids.map((id) => this.db.get<Latest>(id + "/latest").catch(() => null))),
+      this.db.get<Record<string, MeterInfo>>(META).catch(() => null),
+      this.db.get<Record<string, Record<string, number>>>(CLOCK).catch(() => null),
+      this.db.get<Record<string, { off: number; since: number; last: number }>>(CLOCK_OBS).catch(() => null),
+    ]);
+    this.clockObs = new Map(Object.entries(obs ?? {}));
+    this.clock.clear();
+    for (const [id, m] of Object.entries(clk ?? {})) {
+      this.clock.set(id, Object.entries(m).map(([k, v]) => [Number(k), v] as [number, number]).sort((a, b) => a[0] - b[0]));
+    }
+    const latest = await Promise.all(ids.map((id, i) => this.applyClock(id, rawLatest[i])));
+    const list: Meter[] = ids.map((id, i) => {
+      const info = infos?.[id] ?? undefined;
+      return { id, info, name: displayName(id, info, latest[i]), colorIndex: 0, color: "", latest: latest[i], status: statusOf(latest[i]), off: offsetAt(this.clock.get(id), rawLatest[i]?.ts ?? 0), clockObs: this.clockObs.get(id) };
+    });
+    list.sort((a, b) => (a.info?.order ?? 1e9) - (b.info?.order ?? 1e9) || a.name.localeCompare(b.name, "ko"));
+    this.all = list;
+    this.meters = list.filter((m) => !m.info?.hidden);
+    this.meters.forEach((m, i) => { m.colorIndex = i; m.color = meterColor(i); });
+    this.all.forEach((m) => noteSnap(m.id, m.latest));
     return this.meters;
+  }
+
+  /** 설비 매핑 저장 (빈 항목은 지움) */
+  async saveInfo(id: string, info: MeterInfo): Promise<void> {
+    const clean: MeterInfo = {};
+    for (const [k, v] of Object.entries(info) as [keyof MeterInfo, unknown][]) {
+      if (v === undefined || v === null || v === "" || v === false || (typeof v === "number" && Number.isNaN(v))) continue;
+      (clean as Record<string, unknown>)[k] = typeof v === "string" ? v.trim() : v;
+    }
+    if (Object.keys(clean).length) await this.db.put(`${META}/${id}`, clean);
+    else await this.db.del(`${META}/${id}`);
   }
 
   async refreshLatest(): Promise<boolean> {
     let changed = false;
     await Promise.all(this.meters.map(async (m) => {
-      const l = await this.db.get<Latest>(m.id + "/latest").catch(() => m.latest);
+      const raw = await this.db.get<Latest>(m.id + "/latest").catch(() => undefined);
+      if (raw === undefined) return;
+      const l = await this.applyClock(m.id, raw);
       if (l?.ts !== m.latest?.ts) changed = true;
       m.latest = l;
+      m.off = offsetAt(this.clock.get(m.id), raw?.ts ?? 0);
+      m.clockObs = this.clockObs.get(m.id);
       m.status = statusOf(l);
       noteSnap(m.id, l);
-      if (l?.name) m.name = l.name.trim() || m.id;
+      m.name = displayName(m.id, m.info, l);
     }));
     return changed;
   }
@@ -93,10 +132,101 @@ export class FemsStore {
     return this.meters.find((m) => m.id === id);
   }
 
+  // ---------- 시계 보정 ----------
+  /** latest 원본을 받아: 시계 차이를 감지해 기록하고, 보정한 latest 를 돌려줌 */
+  /**
+   * latest 원본을 받아 보정한 latest 를 돌려줌.
+   * 시계 차이(정시 단위)가 보이면 _meta/clockobs 에 "언제부터 보였는지"를 남기고,
+   * 같은 차이가 2시간 넘게 이어지면 그때 자동 보정(_meta/clock 기록). 바로 고치려면 correctClock().
+   */
+  private async applyClock(id: string, raw: Latest | null): Promise<Latest | null> {
+    if (!raw?.ts) return raw;
+    this.rawLatest.set(id, raw);
+    this.rawTs.set(id, raw.ts);
+    const det = detectOffset(raw);
+    const cur = offsetAt(this.clock.get(id), raw.ts);
+    const obs = this.clockObs.get(id);
+    if (det !== null && det === cur && obs) {
+      // 차이가 사라짐(시계가 맞거나 이미 보정됨) -> 관찰 기록 지움
+      this.clockObs.delete(id);
+      await this.db.del(`${CLOCK_OBS}/${id}`).catch(() => {});
+    } else if (det !== null && det !== cur) {
+      if (!obs || obs.off !== det) {
+        const o = { off: det, since: raw.up!, last: raw.up! };
+        this.clockObs.set(id, o);
+        await this.db.put(`${CLOCK_OBS}/${id}`, o).catch(() => {});
+      } else if (raw.up! > obs.last) {
+        obs.last = raw.up!;
+        if (obs.last - obs.since >= CLOCK_AUTO_MS) {
+          await this.addClock(id, raw.ts, det);
+        } else {
+          await this.db.patch(`${CLOCK_OBS}/${id}`, { last: obs.last }).catch(() => {});
+        }
+      }
+    }
+    const off = offsetAt(this.clock.get(id), raw.ts);
+    return off ? { ...raw, ts: raw.ts + off } : raw;
+  }
+
+  /** 시계 차이 관찰 상태 (화면 표시용) */
+  clockState(id: string): { off: number; pending?: { off: number; since: number; last: number } } {
+    return { off: offsetAt(this.clock.get(id), this.rawTs.get(id) ?? 0), pending: this.clockObs.get(id) };
+  }
+
+  /** "한국시간으로 보정" 버튼: 최근 수신 기준으로 바로 보정. 바꿀 것이 없거나 판단 못 하면 오류 */
+  async correctClock(id: string): Promise<number> {
+    const raw = this.rawLatest.get(id);
+    if (!raw?.ts || !raw.up) throw new Error("이 계량기의 최근 수신 기록이 없습니다");
+    const det = detectOffset(raw, raw.up);
+    if (det === null) throw new Error("지금은 수신 시각과 기록 시각의 차이가 정시 단위가 아닙니다 (밀린 기록을 보내는 중일 수 있음). 몇 분 뒤 다시 눌러 보세요");
+    if (det === offsetAt(this.clock.get(id), raw.ts)) throw new Error("이미 한국 시간과 맞습니다");
+    await this.addClock(id, raw.ts, det);
+    return det;
+  }
+
+  /** 보정 해제: 이 계량기의 보정 이력을 모두 지움 */
+  async resetClock(id: string): Promise<void> {
+    await this.db.del(`${CLOCK}/${id}`);
+    await this.db.del(`${CLOCK_OBS}/${id}`).catch(() => {});
+    this.clock.delete(id);
+    this.clockObs.delete(id);
+    await this.invalidate(id);
+  }
+
+  private async addClock(id: string, rawTs: number, off: number) {
+    const add = nextEntry(this.clock.get(id), rawTs, off);
+    if (!add) return;
+    await this.db.put(`${CLOCK}/${id}/${add[0]}`, add[1]);
+    this.clock.set(id, [...(this.clock.get(id) ?? []), add].sort((a, b) => a[0] - b[0]));
+    this.clockObs.delete(id);
+    await this.db.del(`${CLOCK_OBS}/${id}`).catch(() => {});
+    await this.invalidate(id);
+  }
+
+  /** 시계 보정이 바뀐 계량기: 캐시·일별 요약을 지우고 원본에서 다시 계산하게 함 */
+  private async invalidate(id: string) {
+    for (const k of [...this.rawCache.keys()]) if (k.startsWith(id + "|")) this.rawCache.delete(k);
+    for (const k of [...this.recentRaw.keys()]) if (k.startsWith(id + "|")) this.recentRaw.delete(k);
+    this.today.delete(id);
+    this.summaryCache.delete(id);
+    this.summaryRangeLoaded.delete(id);
+    this.logDates.delete(id);
+    await this.db.del(`${DAILY}/${id}`).catch((e) => { this.writeFailed = true; this.lastError = String(e); });
+    await this.db.del(`${MONTHLY}/${id}`).catch(() => {});
+  }
+
   // ---------- 원본 1분 기록 ----------
-  /** 하루치 1분 기록. 오늘은 새로 생긴 분만 이어서 받음 */
+  /** 실제(한국) 날짜 date 의 1분 기록. 계량기 시계 보정이 있으면 기기 기준 날짜들을 읽어 옮김 */
   async dayLog(id: string, date: string): Promise<DayLog> {
-    const today = todayKst();
+    const hist = this.clock.get(id);
+    if (!hist?.length) return this.rawDayLog(id, date);
+    const raws = await Promise.all(deviceDates(date, hist).map((d) => this.rawDayLog(id, d)));
+    return remap(date, raws, hist);
+  }
+
+  /** 기기 기준 날짜의 원본. 계량기의 "오늘"(기기 시계 기준)은 새로 생긴 분만 이어서 받음 */
+  private async rawDayLog(id: string, date: string): Promise<DayLog> {
+    const today = kstDate(Math.floor(Date.now() / 1000) - offsetAt(this.clock.get(id), this.rawTs.get(id) ?? 0));
     if (date === today) {
       let t = this.today.get(id);
       if (!t || t.date !== today) { t = { date: today, log: {} }; this.today.set(id, t); }
@@ -104,7 +234,7 @@ export class FemsStore {
       const last = keys[keys.length - 1];
       // 마지막 분 다음부터 받음 (마지막 분도 다시 받아 덮어씀: 크기 작고 안전)
       // latest 기준으로 새 기록이 없으면 요청 생략 (다운로드 절약)
-      const lt = this.meter(id)?.latest?.ts;
+      const lt = this.rawTs.get(id);
       if (last && lt && (kstDate(lt) < today || kstHM(lt) <= last)) return t.log;
       const got = await this.db.range<DayLog[string]>(`${id}/log/${date}`, last);
       if (got) Object.assign(t.log, got);
@@ -113,9 +243,12 @@ export class FemsStore {
     const key = id + "|" + date;
     const c = this.rawCache.get(key);
     if (c) return c;
+    const recent = this.recentRaw.get(key);
+    if (recent && Date.now() - recent.at < 30 * 60_000) return recent.log;
     const got = (await this.db.get<DayLog>(`${id}/log/${date}`)) ?? {};
-    // 지난 날은 바뀌지 않으므로 캐시 (어제는 늦게 도착할 수 있어 캐시하지 않음)
-    if (diffDays(date, today) >= 2) this.rawCache.set(key, got);
+    // 지난 날은 바뀌지 않으므로 캐시. 어제는 늦게 도착할 수 있어 30분만 캐시
+    if (diffDays(date, todayKst()) >= 2) this.rawCache.set(key, got);
+    else this.recentRaw.set(key, { at: Date.now(), log: got });
     return got;
   }
 
@@ -127,7 +260,7 @@ export class FemsStore {
   async datesOf(id: string): Promise<string[]> {
     const c = this.logDates.get(id);
     if (c && Date.now() - c.at < 10 * 60_000) return c.dates;
-    const dates = await this.db.keys(`${id}/log`);
+    const dates = realDates(await this.db.keys(`${id}/log`), this.clock.get(id), todayKst());
     this.logDates.set(id, { at: Date.now(), dates });
     return dates;
   }
@@ -216,6 +349,25 @@ export class FemsStore {
   }
 
   /** 모든 계량기 요약 */
+  /**
+   * 한 달 사용량(kWh). 지난달 이전은 fems/{S}/_monthly/{id}/{YYYY-MM} 에 저장해 두고 다시 계산하지 않음
+   * (일별 요약이 모두 확정된 달만 저장). 기록이 시작되기 전 달은 0.
+   */
+  async monthKwh(id: string, ym: string): Promise<number> {
+    const today = todayKst();
+    const cur = today.slice(0, 7);
+    const dates = await this.datesOf(id);
+    if (!dates.length || ym < dates[0].slice(0, 7) || ym > cur) return 0;
+    if (ym < cur) {
+      const c = await this.db.get<{ kwh: number; fin: boolean }>(`${MONTHLY}/${id}/${ym}`).catch(() => null);
+      if (c?.fin) return c.kwh;
+    }
+    const sums = Object.values(await this.summaries(id, ym + "-01", ym === cur ? today : monthLast(ym)));
+    const kwh = Math.round(sums.reduce((a, s) => a + s.kwh, 0) * 1000) / 1000;
+    if (ym < cur && sums.length && sums.every((s) => s.fin)) await this.db.put(`${MONTHLY}/${id}/${ym}`, { kwh, fin: true, n: sums.length }).catch(() => {});
+    return kwh;
+  }
+
   async allSummaries(from: string, to: string, ids = this.meters.map((m) => m.id)) {
     const out: Record<string, Record<string, DaySummary>> = {};
     await Promise.all(ids.map(async (id) => { out[id] = await this.summaries(id, from, to); }));
@@ -247,4 +399,13 @@ function noteSnap(id: string, l: Latest | null) {
   if (last && last.up === l.up) return;
   arr.push({ ts: l.ts, up: l.up, e: l.e_total });
   try { localStorage.setItem(SNAP_KEY(id), JSON.stringify(arr.slice(-600))); } catch { /* 저장 공간 부족 등: 무시 */ }
+}
+
+export const META = "_meta/meters";
+export const CLOCK = "_meta/clock";
+export const CLOCK_OBS = "_meta/clockobs";
+/** 같은 시계 차이가 이만큼 이어지면 자동 보정 */
+export const CLOCK_AUTO_MS = 2 * 3600_000;
+export function displayName(id: string, info: MeterInfo | undefined, l: Latest | null): string {
+  return info?.name?.trim() || (l?.name || "").trim() || id;
 }

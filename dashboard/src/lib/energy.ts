@@ -303,3 +303,11 @@ export function compareCounter(snaps: CounterSnap[], log: DayLog): CounterCheck 
   const dTotal = b.e - a.e;
   return { from: a.ts, to: b.ts, minutes: Math.round((b.ts - a.ts) / 60), got, sumE: r3(sumE), dTotal: r3(dTotal), ratio: dTotal > 0 ? sumE / dTotal : null };
 }
+
+/** 계량기 여러 대의 날짜별 요약을 날짜마다 합침 */
+export function mergeByDate(hist: Record<string, Record<string, DaySummary>>, ids: string[]): Record<string, DaySummary> {
+  const dates = new Set(ids.flatMap((id) => Object.keys(hist[id] ?? {})));
+  const out: Record<string, DaySummary> = {};
+  for (const d of dates) { const t = mergeSummaries(ids.map((id) => hist[id]?.[d]).filter((x): x is DaySummary => !!x)); if (t) out[d] = t; }
+  return out;
+}
