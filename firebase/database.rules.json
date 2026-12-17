@@ -1,0 +1,12 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "fems": {
+      "$key": {
+        ".read": "$key === 'SECRET_HERE'",
+        ".write": "$key === 'SECRET_HERE'"
+      }
+    }
+  }
+}
