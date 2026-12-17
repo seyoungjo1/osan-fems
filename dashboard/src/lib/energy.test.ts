@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { detectMode, demandOf, hourlyOf, mergeSummaries, projected, summarize, toSeries, unbalance, powerFactor } from "./energy";
 import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
 import type { DayLog, LogRec } from "./types";
-import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, remap } from "./clock";
+import { type ClockHist, detectOffset, deviceDates, mergeRec, nextEntry, offsetAt, remap } from "./clock";
 
 // Shelly 스크립트의 날짜 함수와 결과가 같은지 확인
 const ctx: Record<string, unknown> = {
@@ -251,5 +251,37 @@ describe("일부 분만 기록된 구간 환산 (그래프용)", () => {
     const p = projected([day(Array.from({ length: 30 }, (_, k) => k))], 4);
     expect(p.v[0]).toBeCloseTo(60, 6);
     expect(p.scaled[0]).toBe(true);
+  });
+});
+
+describe("시계가 한 분 중간에 바뀌어 같은 분이 두 조각으로 기록된 경우", () => {
+  // 실제로 있었던 모양(값은 가짜): 15:01 에 한국→영국으로 바뀌고 15:30 에 영국→한국으로 돌아옴.
+  // 기기 기록 이름: "1501"(한국, 앞 조각) "0601"(영국, 뒤 조각) … "0630"(영국, 앞 조각) "1530"(한국, 뒤 조각) "1531"
+  const D = "2026-12-17";
+  const at = (hm: string) => dateStartTs(D) + Number(hm.slice(0, 2)) * 3600 + Number(hm.slice(2)) * 60;
+  const r = (hm: string, e: number, pmax: number, va = 220): LogRec => ({ ts: at(hm), e, ea: e / 2, eb: e / 4, ec: e / 4, q: 0, pmax, va, vb: va, vc: va, ia: 10, ib: 10, ic: 10 });
+  const raw: DayLog = { "0601": r("0601", 80, 9000), "0602": r("0602", 200, 15000), "0630": r("0630", 110, 20000, 230), "1501": r("1501", 40, 12000), "1530": r("1530", 60, 14000, 210), "1531": r("1531", 180, 13000) };
+  const hist: ClockHist = [[0, 32400], [at("1200"), 0]]; // 12:00(기기 시각) 이후 기록은 보정 없음
+  const out = remap(D, [raw], hist);
+  it("두 조각을 더해 한 분으로 (버리지 않음)", () => {
+    expect(Object.keys(out).sort()).toEqual(["1501", "1502", "1530", "1531"]);
+    expect(out["1501"].e).toBeCloseTo(120);
+    expect(out["1530"].e).toBeCloseTo(170);
+    expect(out["1530"].ea).toBeCloseTo(85);
+    expect(out["1502"].e).toBe(200);
+    const total = Object.values(out).reduce((a, x) => a + x.e, 0);
+    expect(total).toBeCloseTo(80 + 200 + 110 + 40 + 60 + 180); // 하루 합계는 원본 합과 같음
+  });
+  it("최대전력은 큰 값, 전압은 전력량 비율 가중 평균, 시각은 그 분 시작", () => {
+    expect(out["1501"].pmax).toBe(12000);
+    expect(out["1530"].pmax).toBe(20000);
+    expect(out["1530"].va).toBeCloseTo((230 * 110 + 210 * 60) / 170);
+    expect(out["1530"].ts).toBe(at("1530"));
+  });
+  it("같은 기록이 두 번 들어오면 합치지 않음", () => {
+    const one = r("1531", 180, 13000);
+    const o2 = remap(D, [{ "1531": one }, { "1531": one }], undefined);
+    expect(o2["1531"].e).toBe(180);
+    expect(mergeRec(one, one).e).toBe(360); // 직접 합치면 더해짐 (remap 은 원래 시각이 같으면 안 합침)
   });
 });

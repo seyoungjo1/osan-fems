@@ -97,16 +97,40 @@ export function deviceDates(date: string, hist: ClockHist | undefined): string[]
   return [...out].sort();
 }
 
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+
+/**
+ * 같은 실제 분에 기록이 둘인 경우(그 분 중간에 기기 시계가 바뀌어 한 분이 두 이름으로 나뉘어 기록됨) 하나로 합침.
+ * 전력량(e·ea·eb·ec·q)은 더하고, 최대전력은 큰 값, 평균 전압·전류는 전력량 비율로 가중 평균.
+ */
+export function mergeRec(a: LogRec, b: LogRec): LogRec {
+  const wa = Math.max(0, num(a.e)), wb = Math.max(0, num(b.e));
+  const avg = (x: unknown, y: unknown) => (wa + wb > 0 ? (num(x) * wa + num(y) * wb) / (wa + wb) : (num(x) + num(y)) / 2);
+  return {
+    ...a,
+    ts: Math.min(a.ts, b.ts),
+    e: num(a.e) + num(b.e), ea: num(a.ea) + num(b.ea), eb: num(a.eb) + num(b.eb), ec: num(a.ec) + num(b.ec), q: num(a.q) + num(b.q),
+    pmax: Math.max(num(a.pmax), num(b.pmax)),
+    va: avg(a.va, b.va), vb: avg(a.vb, b.vb), vc: avg(a.vc, b.vc),
+    ia: avg(a.ia, b.ia), ib: avg(a.ib, b.ib), ic: avg(a.ic, b.ic),
+  };
+}
+
 /** 기기 기준 날짜별 원본들 -> 실제 시각으로 옮긴 date 하루치 */
 export function remap(date: string, raws: DayLog[], hist: ClockHist | undefined): DayLog {
   const s = dateStartTs(date);
   const out: DayLog = {};
+  const rawTs = new Map<string, number>(); // 칸마다 원래 기기 시각 (같은 기록이 두 번 오면 합치지 않음)
   for (const raw of raws) {
     for (const r of Object.values(raw)) {
       if (typeof r?.ts !== "number") continue;
       const t = r.ts + offsetAt(hist, r.ts);
       if (t < s || t >= s + 86400) continue;
-      out[kstHM(t)] = t === r.ts ? r : ({ ...r, ts: t } as LogRec);
+      const k = kstHM(t);
+      const rec = t === r.ts ? r : ({ ...r, ts: t } as LogRec);
+      // 예: 15:01 에 시계가 한국→영국으로 바뀌면 "1501"(한국)과 "0601"(영국, +9시간 → 15:01) 두 조각이 같은 분이 됨
+      out[k] = out[k] && rawTs.get(k) !== r.ts ? mergeRec(out[k], rec) : rec;
+      rawTs.set(k, r.ts);
     }
   }
   return out;
