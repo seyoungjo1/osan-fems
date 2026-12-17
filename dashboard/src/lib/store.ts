@@ -8,7 +8,7 @@
 //   fems/{S}/_daily/{id}?orderBy=$key&startAt&endAt  지난 날 요약 (한 번 계산하면 재사용)
 import { Db } from "./firebase";
 import type { DayLog, DaySummary, Latest, Meter, MeterInfo, MeterStatus } from "./types";
-import { type CounterCheck, type CounterSnap, MinuteSeries, SUMMARY_VERSION, compareCounter, summarize, toSeries } from "./energy";
+import { MinuteSeries, SUMMARY_VERSION, summarize, toSeries } from "./energy";
 import { addDays, diffDays, kstDate, kstHM, monthLast, todayKst } from "./kst";
 import { meterColor } from "./palette";
 import { type ClockHist, detectOffset, deviceDates, nextEntry, offsetAt, realDates, remap } from "./clock";
@@ -87,7 +87,6 @@ export class FemsStore {
     this.all = list;
     this.meters = list.filter((m) => !m.info?.hidden);
     this.meters.forEach((m, i) => { m.colorIndex = i; m.color = meterColor(i); });
-    this.all.forEach((m) => noteSnap(m.id, m.latest));
     return this.meters;
   }
 
@@ -113,20 +112,11 @@ export class FemsStore {
       m.off = offsetAt(this.clock.get(m.id), raw?.ts ?? 0);
       m.clockObs = this.clockObs.get(m.id);
       m.status = statusOf(l);
-      noteSnap(m.id, l);
       m.name = displayName(m.id, m.info, l);
     }));
     return changed;
   }
 
-  /** 누적 계량값(e_total) 증가 vs 1분 기록 합 — 이 브라우저가 지금까지 본 latest 값들로 비교 */
-  async counterCheck(id: string): Promise<CounterCheck | null> {
-    const l = this.meter(id)?.latest;
-    if (!l?.ts) return null;
-    const date = kstDate(l.ts);
-    const log = await this.dayLog(id, date);
-    return compareCounter(snapsOf(id), log);
-  }
 
   meter(id: string) {
     return this.meters.find((m) => m.id === id);
@@ -386,20 +376,6 @@ export class FemsStore {
   }
 }
 
-
-// ---------- e_total 관측값 (브라우저 localStorage) ----------
-const SNAP_KEY = (id: string) => "fems.etot." + id;
-export function snapsOf(id: string): CounterSnap[] {
-  try { return JSON.parse(localStorage.getItem(SNAP_KEY(id)) || "[]") as CounterSnap[]; } catch { return []; }
-}
-function noteSnap(id: string, l: Latest | null) {
-  if (!l?.ts || !l.up || typeof l.e_total !== "number") return;
-  const arr = snapsOf(id);
-  const last = arr[arr.length - 1];
-  if (last && last.up === l.up) return;
-  arr.push({ ts: l.ts, up: l.up, e: l.e_total });
-  try { localStorage.setItem(SNAP_KEY(id), JSON.stringify(arr.slice(-600))); } catch { /* 저장 공간 부족 등: 무시 */ }
-}
 
 export const META = "_meta/meters";
 export const CLOCK = "_meta/clock";

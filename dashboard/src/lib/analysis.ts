@@ -139,10 +139,6 @@ export function buildAlerts({ meters, today, history }: AlertInput): Alert[] {
           out.push({ ...base, level: "warning", kind: "전압", title: "전압 허용 범위 이탈", detail: `오늘 1분 평균 전압 ${vmin.toFixed(1)}~${vmax.toFixed(1)}V (기준 ${nom}V: ${lo}~${hi}V)`, value: vmin < lo ? vmin : vmax, threshold: vmin < lo ? lo : hi });
         }
       }
-      // 4-1) 계측 일관성 (사용량 vs 전압×전류)
-      if (s.psx !== undefined && s.psx > 20) {
-        out.push({ ...base, level: "warning", kind: "계측", title: "사용량과 전압×전류가 맞지 않음", detail: `1분 사용량으로 구한 전력이 전압×전류보다 큰 경우가 ${s.psx.toFixed(0)}% (정상 기기는 0%). CT 종류 설정·CT와 전압 상 결선 순서·전류값을 확인하세요.`, value: s.psx, threshold: 20 });
-      }
       // 5) 불평형
       if (s.ub !== undefined && s.ub > UB_REF) {
         out.push({ ...base, level: "info", kind: "불평형", title: `전류 불평형 ${s.ub.toFixed(1)}%`, detail: `오늘 평균 전류 불평형률이 참고 기준 ${UB_REF}%를 넘습니다. 단상 부하 배분을 확인하세요.`, value: s.ub, threshold: UB_REF });

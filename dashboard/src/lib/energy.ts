@@ -3,7 +3,7 @@
 import type { DayLog, DaySummary, EnergyMode, LogRec } from "./types";
 import { MINUTES, SLOTS, hmToMinute } from "./kst";
 
-export const SUMMARY_VERSION = 2; // 2: 역률은 q>0일 때만, 계측 일관성(psr·psx) 추가
+export const SUMMARY_VERSION = 2; // 2: 역률은 q>0일 때만
 
 type Arr = (number | null)[];
 
@@ -26,7 +26,7 @@ const blank = (): Arr => new Array(MINUTES).fill(null);
 export const MAX_WH_PER_MIN = 6000;
 
 /**
- * README 미검증 2번: 1분 기록의 e가 "그 1분 사용량"인지 "누적값"인지 공식 문서에 없음.
+ * 공식 문서(EMData.GetData): 1분 기록은 period(60초)마다 모은 값(Wh). 아래 판정은 만일을 위한 확인용.
  * 누적값이면 거의 모든 연속 기록에서 e가 증가한다. 1분 사용량이면 부하 변동으로 오르내린다.
  * 연속 기록 30쌍 이상에서 95% 넘게 증가하고 전체가 1% 이상 늘었으면 누적값으로 판단.
  */
@@ -160,20 +160,6 @@ export function summarize(S: MinuteSeries, fin: boolean): DaySummary {
     ubN++;
   }
   const pf = powerFactor(tot, totQ);
-  // 계측 일관성: 1분 사용량으로 구한 유효전력(P = Wh×60)은 평균 전압×평균 전류(피상전력 S)를 넘을 수 없음.
-  // 공개된 실제 Shelly EMData(psi-4ward 126건)는 P/S 중앙값 0.97, 위반 0건. 위반이 많으면 CT 설정·결선·전류값 확인 필요.
-  const ratios: number[] = [];
-  const es = [S.ea, S.eb, S.ec];
-  for (let i = 0; i < MINUTES; i++) {
-    for (let p = 0; p < 3; p++) {
-      const e = es[p][i], v = vs[p][i], a = is[p][i];
-      if (e === null || v === null || a === null) continue;
-      const va = v * a;
-      if (va < 100) continue; // 부하가 거의 없을 때는 제외
-      ratios.push((e * 60) / va);
-    }
-  }
-  ratios.sort((x, y) => x - y);
   const out: DaySummary = {
     v: SUMMARY_VERSION,
     n: S.n,
@@ -191,10 +177,6 @@ export function summarize(S: MinuteSeries, fin: boolean): DaySummary {
   if (hasI) { out.iavg = iavg; out.imax = imax; }
   if (ubN) out.ub = r1(ubSum / ubN);
   if (pf !== null) out.pf = Math.round(pf * 1000) / 1000;
-  if (ratios.length >= 10) {
-    out.psr = Math.round(ratios[Math.floor(ratios.length / 2)] * 100) / 100;
-    out.psx = Math.round((ratios.filter((r) => r > 1.05).length / ratios.length) * 1000) / 10;
-  }
   return out;
 }
 
@@ -275,33 +257,6 @@ export function sumSeries(list: Arr[]): Arr {
     for (const a of list) { if (a[i] === null) return null; s += a[i]!; }
     return s;
   });
-}
-
-// ---------- 누적 계량값 대조 ----------
-// latest.e_total(기기 누적 사용량)은 5분마다 덮어써지므로, 대시보드가 본 값들을 쌓아 두었다가
-// 두 시점 사이의 누적값 증가와 그 사이 1분 기록 e 합계를 비교한다. 정상이면 비율 ≈ 1.
-export interface CounterSnap { ts: number; up: number; e: number } // 마지막 기록 시각(초), 수신 시각(ms), e_total(Wh)
-
-export interface CounterCheck {
-  from: number; to: number; // 비교 구간: 1분 기록 ts (from, to]
-  minutes: number; got: number; // 구간 분 수, 그중 기록이 있는 분 수
-  sumE: number; dTotal: number; // 1분 기록 합(Wh), 누적값 증가(Wh)
-  ratio: number | null; // sumE / dTotal
-}
-
-/** 같은 날짜 기록(log) 안에서 가장 긴 구간(10분 이상)을 골라 대조. 기록이 빠진 분이 있으면 got < minutes */
-export function compareCounter(snaps: CounterSnap[], log: DayLog): CounterCheck | null {
-  const recs = Object.values(log).filter((r) => typeof r?.ts === "number");
-  if (!recs.length || snaps.length < 2) return null;
-  const lo = Math.min(...recs.map((r) => r.ts)), hi = Math.max(...recs.map((r) => r.ts));
-  const inDay = snaps.filter((s) => s.ts >= lo - 60 && s.ts <= hi).sort((a, b) => a.ts - b.ts);
-  if (inDay.length < 2) return null;
-  const a = inDay[0], b = inDay[inDay.length - 1];
-  if (b.ts - a.ts < 600 || b.e < a.e) return null;
-  let sumE = 0, got = 0;
-  for (const r of recs) if (r.ts > a.ts && r.ts <= b.ts && r.e >= 0 && r.e <= MAX_WH_PER_MIN) { sumE += r.e; got++; }
-  const dTotal = b.e - a.e;
-  return { from: a.ts, to: b.ts, minutes: Math.round((b.ts - a.ts) / 60), got, sumE: r3(sumE), dTotal: r3(dTotal), ratio: dTotal > 0 ? sumE / dTotal : null };
 }
 
 /** 계량기 여러 대의 날짜별 요약을 날짜마다 합침 */

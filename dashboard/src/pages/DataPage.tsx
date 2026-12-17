@@ -8,7 +8,6 @@ import { DAILY } from "../lib/store";
 import { DOW_KO, addDays, addMonths, dateRange, dow, fmtTimeKst, slotStart, todayKst } from "../lib/kst";
 import { download, downloadCsv } from "../lib/csv";
 import { demandOf } from "../lib/energy";
-import { snapsOf } from "../lib/store";
 import type { DaySummary } from "../lib/types";
 
 const BYTES_PER_MIN = 210; // README 8장: 1분 기록 1건 약 200바이트
@@ -61,16 +60,13 @@ export default function DataPage() {
 
       {st.data && <CleanupCard data={st.data.map((x) => ({ id: x.m.id, name: x.m.name, dates: x.dates, sums: new Set(x.sums) }))} today={today} />}
 
-      <CounterCard />
-
       <Card>
-        <CardHeader title="e 해석 자동 판정 (README 미검증 2번)" />
+        <CardHeader title="e 해석 자동 판정" />
         <CardBody className="space-y-2 text-sm">
-          <p>Shelly 공식 문서에는 1분 기록의 <code>a_total_act_energy</code>가 그 1분 사용량인지 누적값인지 나와 있지 않습니다. 대시보드는 하루 기록마다 자동으로 판정합니다.</p>
+          <p>Shelly 공식 문서(EMData.GetData)는 1분 기록을 "period(60초)마다 모은 값, 단위 Wh"로 설명합니다. 그래서 기본은 1분 사용량으로 보고, 혹시 모를 경우를 위해 하루 기록마다 아래처럼 한 번 더 확인합니다.</p>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
             <li><b className="text-foreground">1분 사용량</b>: 부하에 따라 값이 오르내림 → 그대로 더함.</li>
             <li><b className="text-foreground">누적값</b>: 연속 기록의 95% 넘게 계속 증가 → 앞 분과의 차이를 1분 사용량으로 씀.</li>
-            <li>실기기 확인: 위 <b className="text-foreground">누적 계량값 대조</b>에서 비율이 1에 가까우면 판정과 1분 기록이 모두 맞는 것입니다.</li>
           </ul>
         </CardBody>
       </Card>
@@ -220,39 +216,3 @@ function CleanupCard({ data, today }: { data: { id: string; name: string; dates:
   );
 }
 
-/** latest.e_total(기기 누적 계량값) 증가 vs 1분 기록 e 합계 */
-function CounterCard() {
-  const { store, meters, version } = useFems();
-  const st = useAsync(async () => Promise.all(meters.map(async (m) => ({ m, c: await store.counterCheck(m.id).catch(() => null), n: snapsOf(m.id).length }))), [store, meters.length, version]);
-  return (
-    <Card>
-      <CardHeader title="누적 계량값 대조 (계측 점검)" desc="계량기 누적값(latest.e_total)이 늘어난 만큼과 그 사이 1분 기록 e의 합이 같은지 봅니다. 정상이면 비율 ≈ 1.00" />
-      <CardBody className="px-0">
-        {st.loading && !st.data ? <div className="px-5"><Spinner /></div> : st.error ? <div className="px-5"><ErrorBox error={st.error} /></div> : (
-          <Table>
-            <thead><tr><th>계량기</th><th>비교 구간</th><th className="text-right">1분 기록 합</th><th className="text-right">누적값 증가</th><th className="text-right">비율</th><th>판정</th></tr></thead>
-            <tbody>
-              {st.data?.map(({ m, c, n }) => (
-                <tr key={m.id}>
-                  <td className="font-medium">{m.name}</td>
-                  {c ? (
-                    <>
-                      <td className="whitespace-nowrap text-muted-foreground">{fmtTimeKst(c.from + 60)} ~ {fmtTimeKst(c.to + 60).slice(11)} ({c.minutes}분{c.got < c.minutes ? `, 기록 ${c.got}분` : ""})</td>
-                      <td className="text-right tabular-nums">{fmt(c.sumE / 1000, 3)} kWh</td>
-                      <td className="text-right tabular-nums">{fmt(c.dTotal / 1000, 3)} kWh</td>
-                      <td className="text-right font-medium tabular-nums">{c.ratio === null ? "–" : c.ratio.toFixed(2)}</td>
-                      <td>{c.ratio === null || c.got < c.minutes * 0.9 ? <Badge>판단 보류</Badge> : Math.abs(c.ratio - 1) <= 0.1 ? <Badge tone="good">일치</Badge> : <Badge tone="warning">불일치</Badge>}</td>
-                    </>
-                  ) : (
-                    <td colSpan={5} className="text-muted-foreground">아직 비교할 값이 없습니다 (이 브라우저가 본 latest {n}개 · 같은 날 10분 이상 간격의 값 2개 필요). 화면을 열어 두면 5분마다 쌓입니다.</td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        <div className="px-5 pt-3"><Note>latest는 5분마다 덮어써져 DB에 이력이 남지 않으므로, 이 브라우저가 본 값만 씁니다(localStorage). 비율이 1에서 크게 벗어나면 1분 기록 값(e) 쪽을 의심하세요 — 누적값은 Shelly 화면의 총 사용량과 같은 값입니다.</Note></div>
-      </CardBody>
-    </Card>
-  );
-}

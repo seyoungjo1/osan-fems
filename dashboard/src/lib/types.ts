@@ -74,8 +74,6 @@ export interface DaySummary {
   iavg?: number[]; imax?: number[]; // 상별 전류 (A)
   ub?: number; // 평균 전류 불평형률 (%)
   pf?: number; // 하루 역률 (유효·지상 무효 전력량 기준). q가 기록되지 않으면 없음
-  psr?: number; // 계측 일관성: (1분 사용량×60) ÷ (평균전압×평균전류) 의 중앙값. 정상이면 1 이하
-  psx?: number; // 위 비율이 1.05를 넘는(물리적으로 불가능한) 상·분의 비율 (%)
   mode: "i" | "c"; // e 해석 방식: i=1분 사용량, c=누적값을 차분
   fin: boolean; // 확정 여부 (false면 나중에 다시 계산)
   at: number; // 계산 시각 (ms)
