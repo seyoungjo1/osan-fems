@@ -1,0 +1,5 @@
+{
+  "dbUrl": "https://osan-fems-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "secret": "SECRET_HERE",
+  "title": "오산공장 FEMS"
+}

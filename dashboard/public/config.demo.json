@@ -1,0 +1,6 @@
+{
+  "dbUrl": "http://localhost:9000",
+  "secret": "DEMO",
+  "title": "오산공장 FEMS",
+  "demo": true
+}

@@ -1,0 +1,5 @@
+node_modules
+dist
+# 비밀 문자열이 들어 있는 실제 설정 — 공개 저장소이므로 절대 커밋하지 않음
+public/config.json
+public/config.*.local.json

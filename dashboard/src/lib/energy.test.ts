@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import vm from "node:vm";
+import { detectMode, demandOf, hourlyOf, mergeSummaries, summarize, toSeries, unbalance, powerFactor } from "./energy";
+import { addDays, dateStartTs, dow, kstDate, kstHM, monthLast } from "./kst";
+import type { DayLog, LogRec } from "./types";
+
+// Shelly 스크립트의 날짜 함수와 결과가 같은지 확인
+const ctx: Record<string, unknown> = {
+  Shelly: { getDeviceInfo: () => ({ id: "t" }), getComponentConfig: () => null, getComponentStatus: () => null, call: () => {} },
+  Timer: { set: () => 0 }, Script: { storage: { getItem: () => null, setItem: () => {} } }, print: () => {}, JSON, Math,
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(new URL("../../../shelly/shelly_firebase.js", import.meta.url), "utf8"), ctx);
+const shellyDate = ctx.kstDate as (ts: number) => string;
+const shellyHM = ctx.kstHM as (ts: number) => string;
+
+const DATE = "2026-12-16";
+function rec(min: number, w: number, extra: Partial<LogRec> = {}): LogRec {
+  const e = (w / 60);
+  return {
+    ts: dateStartTs(DATE) + min * 60, e, ea: e / 3, eb: e / 3, ec: e / 3, q: e * 0.5, pmax: w,
+    va: 220, vb: 221, vc: 219, ia: 10, ib: 10, ic: 10, ...extra,
+  };
+}
+function dayLog(fn: (min: number) => number | null): DayLog {
+  const log: DayLog = {};
+  for (let m = 0; m < 1440; m++) {
+    const w = fn(m);
+    if (w === null) continue;
+    const r = rec(m, w);
+    log[kstHM(r.ts)] = r;
+  }
+  return log;
+}
+
+describe("한국시간 날짜", () => {
+  it("Shelly 스크립트 kstDate/kstHM 과 같음", () => {
+    for (let ts = 1767225600 - 86400 * 3; ts < 1767225600 + 86400 * 400; ts += 3607 * 7) {
+      expect(kstDate(ts)).toBe(shellyDate(ts));
+      expect(kstHM(ts)).toBe(shellyHM(ts));
+    }
+  });
+  it("날짜 계산", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2027-03-01", -1)).toBe("2027-02-28");
+    expect(monthLast("2028-02")).toBe("2028-02-29");
+    expect(dow("2026-12-17")).toBe(4); // 목요일
+    expect(kstDate(dateStartTs("2026-12-17"))).toBe("2026-12-17");
+    expect(kstHM(dateStartTs("2026-12-17"))).toBe("0000");
+  });
+});
+
+describe("하루 요약", () => {
+  it("일정 부하 60kW: 하루 1440kWh, 15분 수요 60kW, 부하율 100%", () => {
+    const s = summarize(toSeries(DATE, dayLog(() => 60000)), true);
+    expect(s.n).toBe(1440);
+    expect(s.kwh).toBeCloseTo(1440, 2);
+    expect(s.pk).toBeCloseTo(60, 3);
+    expect(s.bl).toBeCloseTo(60, 3);
+    expect(s.m).toBe("f".repeat(96));
+    expect(s.pf).toBeCloseTo(1 / Math.sqrt(1.25), 3);
+    expect(s.ub).toBe(0);
+    expect(s.vavg).toEqual([220, 221, 219]);
+    expect(hourlyOf(s)[5]).toBeCloseTo(60, 3);
+  });
+
+  it("14:00~14:15 만 120kW -> 최대수요 그 구간", () => {
+    const s = summarize(toSeries(DATE, dayLog((m) => (m >= 840 && m < 855 ? 120000 : 30000))), true);
+    expect(s.pki).toBe(56);
+    expect(s.pk).toBeCloseTo(120, 3);
+  });
+
+  it("빠진 분이 있는 구간은 수요전력 계산에서 제외 (0으로 채우지 않음)", () => {
+    const s = summarize(toSeries(DATE, dayLog((m) => (m >= 600 && m < 610 ? null : m >= 600 && m < 615 ? 200000 : 10000))), true);
+    expect(s.n).toBe(1430);
+    expect(s.m[40]).toBe("5");
+    expect(s.pki).not.toBe(40); // 5분만 있는 구간은 최대수요 후보가 아님
+    expect(demandOf(s)[40]).toBeNull();
+    expect(demandOf(s, false)[40]).not.toBeNull();
+  });
+
+  it("e 가 누적값이면 차분으로 바꿔 계산", () => {
+    const log: DayLog = {};
+    let acc = 1_000_000;
+    for (let m = 0; m < 1440; m++) {
+      acc += 1000; // 1분에 1kWh = 60kW
+      const r = rec(m, 0);
+      log[kstHM(r.ts)] = { ...r, e: acc, ea: acc / 3, eb: acc / 3, ec: acc / 3, q: 0 };
+    }
+    expect(detectMode(Object.values(log))).toBe("cumulative");
+    const s = summarize(toSeries(DATE, log), true);
+    expect(s.mode).toBe("c");
+    expect(s.kwh).toBeCloseTo(1439, 1); // 첫 분은 앞 값이 없어 알 수 없음
+  });
+
+  it("변동하는 1분 사용량은 interval 로 판단", () => {
+    const log = dayLog((m) => 30000 + 20000 * Math.sin(m / 7));
+    expect(detectMode(Object.values(log))).toBe("interval");
+  });
+
+  it("두 계량기 합산", () => {
+    const a = summarize(toSeries(DATE, dayLog(() => 60000)), true);
+    const b = summarize(toSeries(DATE, dayLog((m) => (m < 720 ? 30000 : null))), true);
+    const t = mergeSummaries([a, b])!;
+    expect(t.kwh).toBeCloseTo(1440 + 360, 2);
+    expect(t.m.slice(0, 48)).toBe("f".repeat(48));
+    expect(t.m.slice(48)).toBe("0".repeat(48));
+    expect(t.pk).toBeCloseTo(90, 3);
+  });
+});
+
+// 실기기(2026-12-17) 기록에서 본 특성을 흉내 낸 가짜 데이터 — 실제 측정값은 공개 저장소에 넣지 않음
+// 특성: e는 분마다 오르내림(1분 사용량), q=0, 사용량으로 구한 전력이 평균전압×평균전류보다 큰 분이 많음
+describe("실기기 특성 재현 (가짜 데이터)", () => {
+  const log: DayLog = {};
+  for (let k = 0; k < 10; k++) {
+    const ts = dateStartTs(DATE) + (14 * 60 + 45 + k) * 60;
+    const w = [40, 55, 70, 90, 120, 80, 60, 75, 85, 100][k]; // 상별 1분 사용량 Wh
+    const amp = [6, 18, 6, 7, 12, 26, 15, 9, 16, 22][k]; // 상별 평균 전류 A (사용량에 비해 작게 기록됨)
+    log[kstHM(ts)] = { ts, e: w * 3, ea: w, eb: w, ec: w, q: 0, pmax: w * 3 * 60 * 1.6, va: 225, vb: 226, vc: 224, ia: amp, ib: amp, ic: amp };
+  }
+  const s = summarize(toSeries(DATE, log), false);
+  it("e는 1분 사용량으로 판정", () => {
+    expect(s.mode).toBe("i");
+    expect(s.n).toBe(10);
+    expect(s.kwh).toBeCloseTo(2.325, 3);
+  });
+  it("q=0 이면 역률 없음", () => {
+    expect(s.kvarh).toBe(0);
+    expect(s.pf).toBeUndefined();
+  });
+  it("사용량 vs 전압×전류 불일치 감지", () => {
+    expect(s.psx).toBeGreaterThan(50);
+    expect(s.psr).toBeGreaterThan(1);
+  });
+});
+
+describe("전력 품질 계산", () => {
+  it("불평형률·역률", () => {
+    expect(unbalance(10, 10, 10)).toBe(0);
+    expect(unbalance(12, 9, 9)).toBeCloseTo(20, 5);
+    expect(powerFactor(100, 0)).toBeNull(); // q 미기록(실기기 q=0)이면 계산하지 않음
+    expect(powerFactor(80, 60)).toBeCloseTo(0.8, 5);
+    expect(powerFactor(0, 10)).toBeNull();
+  });
+});
