@@ -245,8 +245,8 @@ export function MeterTable({ rows, compact }: { rows: MeterRow[]; compact?: bool
   return (
     <table className="w-full text-[13px]">
       <thead>
-        <tr className="border-b text-left text-[11px] text-muted-foreground">
-          <th className="py-1.5 pr-2 font-medium">계량기</th>
+        <tr className="whitespace-nowrap border-b text-left text-[11px] text-muted-foreground">
+          <th className="w-full py-1.5 pr-2 font-medium">계량기</th>
           <th className="py-1.5 pr-2 font-medium">상태</th>
           <th className="py-1.5 pr-2 text-right font-medium">현재 kW</th>
           <th className="py-1.5 pr-2 text-right font-medium">오늘 kWh</th>
@@ -255,11 +255,11 @@ export function MeterTable({ rows, compact }: { rows: MeterRow[]; compact?: bool
       </thead>
       <tbody>
         {rows.map((r) => (
-          <tr key={r.m.id} className="border-b last:border-0 hover:bg-muted/40">
-            <td className="py-1.5 pr-2">
-              <button onClick={() => setSel(r.m.id)} className="flex min-w-0 items-center gap-2 text-left">
+          <tr key={r.m.id} className="whitespace-nowrap border-b last:border-0 hover:bg-muted/40">
+            <td className="max-w-0 py-1.5 pr-2">{/* 이름 칸이 남는 폭을 쓰고 길면 … 로 줄임 (머리글은 한 줄) */}
+              <button onClick={() => setSel(r.m.id)} className="flex w-full min-w-0 items-center gap-2 text-left">
                 <span className="size-2.5 shrink-0 rounded-sm" style={{ background: colorOf(r.m.id) }} />
-                <span className="min-w-0"><span className="block truncate font-medium">{r.m.name}</span>
+                <span className="min-w-0" title={[r.m.name, ...pathOf(r.m)].join(" · ")}><span className="block truncate font-medium">{r.m.name}</span>
                   {!compact && <span className="block truncate text-[11px] text-muted-foreground">{pathOf(r.m).join(" › ")}</span>}</span>
               </button>
             </td>

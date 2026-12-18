@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23257de0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M13 2 3 14h9l-1 8 10-12h-9l1-8z'/></svg>" />
     <title>오산공장 FEMS</title>
+    <!-- 글꼴: Pretendard (SIL OFL 1.1, iOS 기본 글꼴과 비슷한 한글 글꼴). 필요한 글자 조각만 받음.
+         화면 표시를 막지 않게 늦게 붙이고(media=print → all), 못 받으면 기기 글꼴로 -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css"
+      integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" referrerpolicy="no-referrer"
+      media="print" onload="this.media='all'" />
     <script>
       // 테마: 다크(남색, 기본) 또는 라이트. 로그인 뒤에는 사용자 설정을 따름. 깜박임 없이 먼저 적용
       if (localStorage.getItem("fems.theme") === "light") document.documentElement.classList.add("light");
