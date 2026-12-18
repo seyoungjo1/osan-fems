@@ -4,7 +4,7 @@ import { useAsync, useFems } from "../state";
 import { EChart, chartTheme, type Option } from "../components/EChart";
 import { CalendarDays, CalendarMinus, CalendarRange, History, Percent, Sun, Zap } from "lucide-react";
 import { Badge, LevelIcon, Segmented, Spinner, StatusBadge, cn, fmt, pct } from "../components/ui";
-import { loadFactor } from "../lib/energy";
+import { loadFactor, projected } from "../lib/energy";
 import { fmtAgo, kstHM, nowMinuteKst, slotLabel, slotStart, todayKst } from "../lib/kst";
 import { phaseColors } from "../lib/palette";
 import { pathOf } from "../lib/groups";
@@ -299,15 +299,28 @@ export function AlertList({ alerts, max = 8 }: { alerts: Alert[]; max?: number }
 /** 작은 추이선 (오늘 15분 수요). 기록 없는 구간은 끊김 */
 export function Spark({ s, color, w = 160, h = 36 }: { s?: DaySummary; color: string; w?: number; h?: number }) {
   if (!s) return <svg width={w} height={h} />;
-  const n = Math.min(96, Math.ceil((nowMinuteKst() + 1) / 15));
-  const m = s.m || "";
-  const v = (s.d || []).slice(0, n).map((x, i) => (parseInt(m[i] ?? "0", 16) ? x * 4 : null));
+  const n = Math.min(96, Math.ceil((nowMinuteKst() + 1) / 15)); // 지금 진행 중인 15분까지
+  // 15분 평균 전력(kW). 일부 분만 기록된 구간(5분씩 받으므로 지금 구간은 보통 5분·10분)은
+  // 큰 그래프와 같이 15분으로 환산 (5분 ×3, 10분 ×1.5) — 안 하면 끝이 뚝 떨어져 보임. 환산한 부분은 점선
+  const p = projected([s], 1);
+  const v = p.v.slice(0, n).map((x) => (x === null ? null : x * 4));
   const max = Math.max(1e-6, ...v.map((x) => x ?? 0));
-  let path = "";
+  const pt = (i: number) => `${((i / 95) * w).toFixed(1)} ${(h - 2 - (v[i]! / max) * (h - 4)).toFixed(1)}`;
+  let solid = "", dash = "", end = -2, last = -1;
   v.forEach((x, i) => {
     if (x === null) return;
-    const px = (i / 95) * w, py = h - 2 - (x / max) * (h - 4);
-    path += (i > 0 && v[i - 1] !== null ? "L" : "M") + px.toFixed(1) + " " + py.toFixed(1);
+    last = i;
+    if (i === 0 || v[i - 1] === null) return;
+    if (p.scaled[i] || p.scaled[i - 1]) { dash += `M${pt(i - 1)}L${pt(i)}`; return; }
+    solid += (end === i - 1 ? "" : `M${pt(i - 1)}`) + `L${pt(i)}`;
+    end = i;
   });
-  return <svg width={w} height={h} className="overflow-visible"><path d={path} fill="none" stroke={color} strokeWidth={1.6} /></svg>;
+  return (
+    <svg width={w} height={h} className="overflow-visible">
+      <title>오늘 15분 평균 전력 (kW) · 점선 = 일부 분만 기록된 구간을 15분으로 환산</title>
+      <path d={solid} fill="none" stroke={color} strokeWidth={1.6} />
+      <path d={dash} fill="none" stroke={color} strokeWidth={1.6} strokeDasharray="2.5 2" opacity={0.85} />
+      {last >= 0 && <circle cx={((last / 95) * w).toFixed(1)} cy={(h - 2 - (v[last]! / max) * (h - 4)).toFixed(1)} r={1.8} fill={color} />}
+    </svg>
+  );
 }
