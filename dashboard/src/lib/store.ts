@@ -8,7 +8,7 @@
 //   fems/{S}/_daily/{id}?orderBy=$key&startAt&endAt  지난 날 요약 (한 번 계산하면 재사용)
 import { Db } from "./firebase";
 import type { DayLog, DaySummary, Latest, Meter, MeterInfo, MeterStatus } from "./types";
-import { MinuteSeries, SUMMARY_VERSION, summarize, toSeries } from "./energy";
+import { MinuteSeries, SUMMARY_VERSION, detectMode, summarize, toSeries } from "./energy";
 import { addDays, diffDays, kstDate, kstHM, monthLast, todayKst } from "./kst";
 import { meterColor } from "./palette";
 import { type ClockHist, type ClockVal, detectOffset, deviceDates, nextEntry, offsetAt, realDates, remap, tzAt } from "./clock";
@@ -261,6 +261,23 @@ export class FemsStore {
     if (diffDays(date, todayKst()) >= 2) this.rawCache.set(key, got);
     else this.recentRaw.set(key, { at: Date.now(), log: got });
     return got;
+  }
+
+  /**
+   * 지금 전력 = 마지막 1분 기록의 평균 전력 (kW). latest.p 는 보내는 순간의 순간값이라 들쭉날쭉해서 쓰지 않음.
+   * 오늘 원본을 아직 안 받았으면 null (그때는 latest.p 로 대신)
+   */
+  lastMinuteKw(id: string): number | null {
+    const recs = Object.values(this.today.get(id)?.log ?? {}).filter((r) => r && typeof r.ts === "number").sort((a, b) => a.ts - b.ts);
+    const last = recs[recs.length - 1];
+    if (!last || typeof last.e !== "number") return null;
+    let wh = last.e;
+    if (detectMode(recs) === "cumulative") {
+      const prev = recs[recs.length - 2];
+      if (!prev || last.ts - prev.ts !== 60) return null;
+      wh = last.e - prev.e;
+    }
+    return wh >= 0 ? (wh * 60) / 1000 : null;
   }
 
   async series(id: string, date: string): Promise<MinuteSeries> {

@@ -14,13 +14,13 @@ import { Panel, Stat } from "./parts";
 import { UsageChart, UsageControls, usageStats, useUsage, useUsageView } from "./UsageChart";
 
 export default function Usage() {
-  const { ids, meters, colorOf, nameOf, sel } = useFems();
+  const { ids, meters, colorOf, nameOf, sel, store } = useFems();
   const [v, set] = useUsageView();
   const [stack, setStack] = useState(true);
   const q = useUsage(ids, v);
   const u = q.data;
   const st = u ? usageStats(u) : null;
-  const curKw = meters.filter((m) => ids.includes(m.id) && m.status === "online").reduce((a, m) => a + (m.latest?.p ?? 0) / 1000, 0);
+  const curKw = meters.filter((m) => ids.includes(m.id) && m.status === "online").reduce((a, m) => a + (store.lastMinuteKw(m.id) ?? (m.latest?.p ?? 0) / 1000), 0); // 마지막 1분 평균
   const notOnline = meters.filter((m) => ids.includes(m.id) && m.status !== "online");
   const nB = u ? u.total.filter((x) => x !== null).length : 0;
 
@@ -68,7 +68,7 @@ export default function Usage() {
 
 /** 왼쪽 대상 나무 (누르면 그 대상의 합계) */
 function TargetTree() {
-  const { meters, sel, setSel } = useFems();
+  const { meters, sel, setSel, store } = useFems();
   const tree = useMemo(() => buildTree(meters), [meters]);
   const Item = ({ k, label, depth, n, m }: { k: string; label: string; depth: number; n?: number; m?: Meter }) => (
     <button onClick={() => setSel(k)} style={{ paddingLeft: 8 + depth * 14 }}
@@ -76,7 +76,7 @@ function TargetTree() {
       {m ? <span className={cn("size-2 shrink-0 rounded-full", m.status === "online" ? "bg-good" : m.status === "delayed" ? "bg-warning" : "bg-critical")} /> : <span className="text-[10px]">▾</span>}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {n !== undefined && <span className="text-[11px] text-muted-foreground">{n}대</span>}
-      {m && <span className="text-[11px] tabular-nums">{m.status === "online" ? fmt((m.latest?.p ?? 0) / 1000, 1) + " kW" : "–"}</span>}
+      {m && <span className="text-[11px] tabular-nums">{m.status === "online" ? fmt(store.lastMinuteKw(m.id) ?? (m.latest?.p ?? 0) / 1000, 1) + " kW" : "–"}</span>}
     </button>
   );
   const walk = (nodes: GroupNode[], depth: number): ReactNode[] => nodes.flatMap((x) => [

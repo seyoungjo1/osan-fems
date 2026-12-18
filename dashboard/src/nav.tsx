@@ -10,7 +10,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "모니터링", items: [
       { page: "a", label: "종합 대시보드", icon: <LayoutDashboard />, color: "#38bdf8", desc: "기본 첫 화면. 양옆은 에너지 현황·최대수요·검침·계측·알림, 가운데 칸은 사용자별로 골라 배치 (끌어서 옮기기·크기 조절)" },
-      { page: "overview", label: "사용량 보기", icon: <ChartArea />, color: "#3b8eea", desc: "지금 전력·계통 현황·사용량·최대수요를 한 화면에" },
+      { page: "overview", label: "사용량 보기", icon: <ChartArea />, color: "#3b8eea", desc: "처음 시안 A: 에너지 현황·최대수요, 전력 사용량 그래프·시간별 비교, 검침·계측·알림을 한 화면에 (가운데 고정)" },
       { page: "c", label: "설비 구성 현황", icon: <Network />, color: "#818cf8", desc: "계통도(공장 › 대분류 › 중·소분류 › 계량기) 위에 계량기별 지금 전력" },
       { page: "usage", label: "사용량 조회", icon: <Table2 />, color: "#2dd4bf", desc: "단위·기간별 사용량 그래프와 대분류›중분류›소분류 표, CSV 저장" },
     ],

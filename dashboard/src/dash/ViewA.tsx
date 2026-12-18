@@ -4,10 +4,9 @@
 import { Activity, Bell, Gauge, Table2, Waves } from "lucide-react";
 import { useFems } from "../state";
 import { ErrorBox, Spinner } from "../components/ui";
-import { useDash } from "./data";
+import { useDash, LOADING } from "./data";
 import { AlertList, EnergyTiles, MeasureTrend, MeterTable, Panel, PeakGauge } from "./parts";
 import Board from "./board/Board";
-import { LOADING } from "./Dashboard";
 
 export default function ViewA() {
   const { ids } = useFems();

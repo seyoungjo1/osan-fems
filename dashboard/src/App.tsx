@@ -13,7 +13,7 @@ import { useOverview } from "./overview-data";
 import { ALL, NAV, type NavItem } from "./nav";
 import { LOGO } from "./brand";
 import { DEFAULT_BOARD_ID, currentBoard } from "./dash/board/model";
-import Dashboard from "./dash/Dashboard";
+import ViewUsage from "./dash/ViewUsage";
 import ViewA from "./dash/ViewA";
 import ViewC from "./dash/ViewC";
 import Usage from "./dash/Usage";
@@ -138,7 +138,7 @@ export default function App() {
           ))}
         </div>
         <main className={cn("w-full flex-1", WIDE.includes(page) ? "p-3" : "mx-auto max-w-[1500px] space-y-4 p-4 md:p-6")}>
-          {page === "overview" && <Dashboard />}
+          {page === "overview" && <ViewUsage />}
           {page === "a" && <ViewA />}
           {page === "c" && <ViewC />}
           {page === "usage" && <Usage />}

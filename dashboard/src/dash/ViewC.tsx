@@ -5,11 +5,10 @@
 import { Activity, BarChart3, Bell, CalendarRange, LineChart, Network, PieChart } from "lucide-react";
 import { useFems } from "../state";
 import { ErrorBox, Spinner } from "../components/ui";
-import { useDash } from "./data";
+import { useDash, LOADING } from "./data";
 import { AlertList, EnergyTiles, Panel } from "./parts";
 import { DemandCompare, Diagram, MonthBars, Share } from "./plant";
 import { UsagePanel } from "./UsageChart";
-import { LOADING } from "./Dashboard";
 
 export default function ViewC() {
   const { ids } = useFems();

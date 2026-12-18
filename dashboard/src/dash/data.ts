@@ -53,7 +53,7 @@ export function useDash(ids: string[]) {
     const todayKwhs = sel.map((m) => hist[m.id]?.[today]?.kwh ?? 0);
     const tot = todayKwhs.reduce((a, b) => a + b, 0);
     const rows: MeterRow[] = sel.map((m, i) => ({
-      m, kw: m.status === "online" ? (m.latest?.p ?? 0) / 1000 : null,
+      m, kw: m.status === "online" ? (store.lastMinuteKw(m.id) ?? (m.latest?.p ?? 0) / 1000) : null, // 마지막 1분 평균
       today: hist[m.id]?.[today], todayKwh: hist[m.id]?.[today]?.kwh ?? null,
       share: tot > 0 ? (todayKwhs[i] / tot) * 100 : 0,
     }));
@@ -113,3 +113,6 @@ export function useDash(ids: string[]) {
     };
   }, [store, version, ids.join(",")]);
 }
+
+/** 대시보드 화면을 처음 불러올 때 문구 */
+export const LOADING = "오늘 기록과 최근 5주 요약을 불러오는 중… (처음 한 번은 지난 기록으로 일별 요약을 만드느라 오래 걸립니다)";
