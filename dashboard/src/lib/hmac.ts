@@ -119,7 +119,13 @@ export function safeEqual(a: string, b: string): boolean {
   return d === 0;
 }
 
-/** base64url(HMAC-SHA256(key = 비밀 문자열, msg = salt + ":" + 비밀번호)) */
+/**
+ * base64url(HMAC-SHA256(key = 비밀 문자열, msg = salt + ":" + 비밀번호))
+ *
+ * 알고 쓰는 한계: 기록은 비밀 문자열(FEMS_SECRET)을 키로 한 HMAC 한 번뿐이고, 그 비밀 문자열은 PC용 HTML 빌드에도 들어 있음.
+ * 그 파일과 _users 기록을 함께 가진 사람은 비밀번호를 빠르게 맞춰 볼 수 있음 (그래서 PW_MIN 6자 + 5분 5번 잠금).
+ * PBKDF2 같은 느린 해시는 Cloudflare Workers 무료 요금제의 요청당 CPU 10ms 를 넘기므로 쓰지 않음 (cloudflare/worker.js 도 같은 형식).
+ */
 export function hashPw(secret: string, salt: string, pw: string): string {
   return b64url(hmacSha256(secret, salt + ":" + pw));
 }

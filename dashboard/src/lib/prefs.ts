@@ -1,4 +1,4 @@
-// 로그인 사용자·사용자별 화면 설정(즐겨찾기·테마·시작 화면·사용량 보기 칸 배치)의 형식
+// 로그인 사용자·사용자별 화면 설정(즐겨찾기·테마·시작 화면·종합 대시보드 칸 배치)의 형식
 //
 // 저장 위치: Firebase fems/{SECRET}/_users/{아이디} = { name, role, pw, at, prefs, fail?, failAt? }
 //   - Cloudflare 사이트: 서버(Worker)만 _users 를 읽고 씀 (브라우저는 /api/... 로만 접근, 비밀번호 기록은 내려가지 않음)
@@ -26,16 +26,16 @@ export interface UserRow {
 
 export type Theme = "dark" | "light";
 
-/** 즐겨찾기: 화면 + (그때의) 대상 + (사용량 보기면) 칸 배치 */
+/** 즐겨찾기: 화면 + (그때의) 대상 + (종합 대시보드면) 칸 배치 */
 export interface Fav {
   id: string;
   page: string;
   sel?: string; // 대상 ("all" | 계량기 id | "grp:...")
-  board?: string; // 사용량 보기 화면 id
+  board?: string; // 종합 대시보드 화면 id
   label: string;
 }
 
-/** 사용량 보기 가운데 칸: 무엇을 어떤 그래프로 볼지 */
+/** 종합 대시보드 가운데 칸: 무엇을 어떤 그래프로 볼지 */
 export type TileKind = "usage" | "power" | "demand" | "compare" | "share" | "kpi" | "measure";
 export type ChartType = "bar" | "line" | "area" | "stack" | "donut" | "hbar";
 
@@ -66,7 +66,7 @@ export interface Prefs {
   nav?: "wide" | "narrow"; // 메뉴 펼침/접힘
   sel?: string; // 마지막으로 고른 대상
   favs?: Fav[];
-  boards?: Board[]; // 사용량 보기 화면들
+  boards?: Board[]; // 종합 대시보드 화면들
   board?: string; // 지금 보는 화면 id
 }
 
@@ -101,7 +101,7 @@ export interface AuthApi {
 }
 
 export const USER_ID_RE = /^[a-z0-9][a-z0-9_-]{1,19}$/;
-export const PW_MIN = 4;
+export const PW_MIN = 6;
 export const DEFAULT_ADMIN = { id: "admin", pw: "1234", name: "관리자" } as const;
 /** 처음 로그인할 때(_users 가 비어 있을 때) admin 과 함께 만드는 일반 사용자 */
 export const DEFAULT_USER = { id: "test", pw: "1234", name: "일반 사용자" } as const;

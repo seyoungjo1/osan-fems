@@ -7,6 +7,9 @@
 // 1분 기록은 shelly/shelly_firebase.js 의 pack()·kstDate()·kstHM() 을 그대로 불러서 만든다.
 // 즉 실제 Shelly가 Firebase에 쓰는 것과 같은 모양이다. 값(부하 패턴)만 가짜.
 // 지원: GET(shallow, orderBy="$key", startAt, endAt), PUT, PATCH, POST+X-HTTP-Method-Override, DELETE
+//       조건부 쓰기: GET 에 X-Firebase-ETag: true → 응답 헤더 ETag (없는 자리는 "null_etag"),
+//                    PUT 에 if-match: <ETag> → 지금 값의 ETag 와 다르면 412 + 지금 값 + 지금 ETag (실제 Firebase 와 같은 방식)
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -172,6 +175,10 @@ function getNode(parts) {
   for (const p of parts) { if (n == null || typeof n !== "object") return null; n = n[p]; }
   return n === undefined ? null : n;
 }
+/** 자리 값의 ETag (값이 같으면 같음). 없는 자리는 실제 Firebase 처럼 "null_etag" */
+function etagOf(node) {
+  return node === null || node === undefined ? "null_etag" : createHash("sha1").update(JSON.stringify(node)).digest("base64");
+}
 function setNode(parts, value) {
   let n = db;
   for (let i = 0; i < parts.length - 1; i++) { n[parts[i]] ??= {}; n = n[parts[i]]; }
@@ -182,7 +189,8 @@ function setNode(parts, value) {
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,PUT,PATCH,POST,DELETE,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-HTTP-Method-Override");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-HTTP-Method-Override, X-Firebase-ETag, If-Match");
+  res.setHeader("Access-Control-Expose-Headers", "ETag");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, "http://x");
   if (!url.pathname.endsWith(".json")) { res.writeHead(404); return res.end(); }
@@ -198,13 +206,16 @@ const server = http.createServer((req, res) => {
   req.on("data", (c) => (body += c));
   req.on("end", () => {
     const silent = url.searchParams.get("print") === "silent";
-    const send = (obj) => {
-      if (silent && method !== "GET") { res.writeHead(204); return res.end(); }
-      res.writeHead(200, { "Content-Type": "application/json" });
+    const wantTag = req.headers["x-firebase-etag"] === "true";
+    const send = (obj, tag) => {
+      const h = tag ? { ETag: tag } : {};
+      if (silent && method !== "GET") { res.writeHead(204, h); return res.end(); }
+      res.writeHead(200, { "Content-Type": "application/json", ...h });
       res.end(JSON.stringify(obj));
     };
     if (method === "GET") {
       let node = getNode(parts);
+      const tag = wantTag ? etagOf(node) : undefined;
       if (url.searchParams.get("shallow") === "true" && node && typeof node === "object") {
         node = Object.fromEntries(Object.keys(node).map((k) => [k, true]));
       }
@@ -214,9 +225,19 @@ const server = http.createServer((req, res) => {
         const s = sa ? JSON.parse(sa) : null, e = ea ? JSON.parse(ea) : null;
         node = Object.fromEntries(Object.entries(node).filter(([k]) => (s === null || k >= s) && (e === null || k <= e)));
       }
-      return send(node);
+      return send(node, tag);
     }
     const val = body ? JSON.parse(body) : null;
+    if (method === "PUT" && req.headers["if-match"] !== undefined) {
+      // 조건부 쓰기: 읽은 뒤 다른 요청이 바꿨으면 412 (쓰지 않음)
+      const cur = getNode(parts);
+      if (req.headers["if-match"] !== etagOf(cur)) {
+        res.writeHead(412, { "Content-Type": "application/json", ETag: etagOf(cur) });
+        return res.end(JSON.stringify(cur));
+      }
+      setNode(parts, val);
+      return send(val, etagOf(getNode(parts)));
+    }
     if (method === "PUT") { setNode(parts, val); return send(val); }
     if (method === "PATCH") { for (const [k, v] of Object.entries(val || {})) setNode(parts.concat(k.split("/")), v); return send(val); }
     if (method === "DELETE") { setNode(parts, null); return send(null); }
